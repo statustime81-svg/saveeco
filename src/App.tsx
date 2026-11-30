@@ -34,7 +34,7 @@ const AdminTeam = lazy(() => import("./pages/admin/Team"));
 const AdminTestimonials = lazy(() => import("./pages/admin/Testimonials"));
 const AdminFAQs = lazy(() => import("./pages/admin/FAQs"));
 const AdminCertificates = lazy(() => import("./pages/admin/Certificates"));
-const AdminSiteStats = lazy(() => import("./pages/admin/SiteStats"));
+const AdminLegalDocuments = lazy(() => import("./pages/admin/LegalDocuments"));
 const AdminSiteSettings = lazy(() => import("./pages/admin/SiteSettings"));
 const AdminEnquiryLeads = lazy(() => import("./pages/admin/EnquiryLeads"));
 const AdminPartnerLeads = lazy(() => import("./pages/admin/PartnerLeads"));
@@ -109,7 +109,7 @@ export default function App() {
               <Route path="testimonials" element={<AdminTestimonials />} />
               <Route path="faqs" element={<AdminFAQs />} />
               <Route path="certificates" element={<AdminCertificates />} />
-              <Route path="stats" element={<AdminSiteStats />} />
+              <Route path="legal" element={<AdminLegalDocuments />} />
               <Route path="settings" element={<AdminSiteSettings />} />
               <Route path="enquiries" element={<AdminEnquiryLeads />} />
               <Route path="partners" element={<AdminPartnerLeads />} />

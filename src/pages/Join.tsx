@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import PublicPageLayout from "../components/layout/PublicPageLayout";
 import joinFarmHero from "../assets/about-hero-farm.png";
+import { usePartnerActionGuard } from "../hooks/usePartnerActionGuard";
 
 const steps = [
   {
@@ -35,6 +36,7 @@ const partnerOptions = [
     title: "Direct Partner",
     description:
       "Use the Direct Partner registration path and provide your contact details.",
+    action: "Join as Direct Partner",
     benefits: [
       "Direct partner registration route",
       "Access to company and product information",
@@ -49,6 +51,7 @@ const partnerOptions = [
     title: "Channel Partner",
     description:
       "Submit your firm and contact information through the Channel Partner form.",
+    action: "Explore Channel Partner",
     benefits: [
       "In-site partner enquiry form",
       "Firm and location details captured",
@@ -61,6 +64,8 @@ const partnerOptions = [
 ];
 
 export default function Join() {
+  const { isBlocked: partnerActionsBlocked, handleClick: handlePartnerActionClick } = usePartnerActionGuard();
+
   return (
     <PublicPageLayout>
       <main className="join-page overflow-hidden bg-white font-body">
@@ -104,7 +109,7 @@ export default function Join() {
         <section className="relative z-10 mx-auto -mt-12 max-w-[1180px] px-5 pb-8 sm:px-8 sm:pb-10">
           <div className="grid gap-4 md:grid-cols-2 md:gap-5">
             {partnerOptions.map(
-              ({ number, title, description, benefits, href, Icon, featured }, index) => (
+              ({ number, title, description, benefits, href, action, Icon, featured }, index) => (
                 <article
                   key={title}
                   style={{ animationDelay: `${index * 130}ms` }}
@@ -177,13 +182,16 @@ export default function Join() {
 
                   <a
                     href={href}
+                    onClick={handlePartnerActionClick}
+                    aria-disabled={partnerActionsBlocked}
+                    tabIndex={partnerActionsBlocked ? -1 : undefined}
                     className={`join-cta group/button relative z-10 mt-auto inline-flex min-h-12 w-fit items-center justify-center gap-3 rounded-xl px-5 py-3 text-sm font-bold transition duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#8cbd45] ${
                       featured
                         ? "mt-7 bg-[#a8d83c] text-[#173b20] shadow-[0_8px_20px_rgba(0,0,0,.14)] hover:-translate-y-0.5 hover:bg-[#b8e85a]"
                         : "mt-7 bg-[#48bd00] text-[#143b20] shadow-[0_8px_20px_rgba(72,189,0,.2)] hover:-translate-y-0.5 hover:bg-[#56cd0a]"
-                    }`}
+                    } ${partnerActionsBlocked ? "pointer-events-none cursor-not-allowed opacity-50 grayscale" : ""}`}
                   >
-                    Continue
+                    {action}
                     <ArrowRight
                       size={17}
                       className="transition-transform duration-300 group-hover/button:translate-x-1"

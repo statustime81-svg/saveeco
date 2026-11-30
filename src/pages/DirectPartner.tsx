@@ -1,8 +1,11 @@
 import DirectPartnerForm from "../components/forms/DirectPartnerForm";
 import PublicPageLayout from "../components/layout/PublicPageLayout";
 import { siteConfig } from "../lib/siteConfig";
+import { usePartnerActionGuard } from "../hooks/usePartnerActionGuard";
 
 export default function DirectPartner() {
+  const { isBlocked: partnerActionsBlocked, handleClick: handlePartnerActionClick } = usePartnerActionGuard();
+
   return (
     <PublicPageLayout>
       <section className="bg-primary-light px-5 py-14 sm:px-8">
@@ -40,7 +43,10 @@ export default function DirectPartner() {
           </p>
           <a
             href={siteConfig.externalLinks.directPartnerJoin}
-            className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-white hover:bg-primary-dark"
+            onClick={handlePartnerActionClick}
+            aria-disabled={partnerActionsBlocked}
+            tabIndex={partnerActionsBlocked ? -1 : undefined}
+            className={`mt-5 inline-flex min-h-11 items-center rounded-lg bg-primary px-5 py-3 text-sm font-semibold text-white hover:bg-primary-dark ${partnerActionsBlocked ? "pointer-events-none cursor-not-allowed opacity-50 grayscale" : ""}`}
           >
             Open registration
           </a>

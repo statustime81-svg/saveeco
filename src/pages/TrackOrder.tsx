@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Check, MapPin, PackageCheck, Phone, RefreshCw, Truck } from "lucide-react";
 import Navbar from "../components/layout/Navbar";
@@ -10,10 +10,13 @@ import { siteConfig } from "../lib/siteConfig";
 
 type StatusUpdate = { status: string; created_at: string };
 type TrackedOrder = {
-  order_number: string; order_status: string; payment_status: string; total: number; currency: string;
+  order_number: string; order_status: string; payment_status: string; payment_method?: string | null; total: number; currency: string;
   created_at: string; updated_at: string; customer_name: string; customer_phone: string; customer_email: string;
   address_line: string; landmark: string | null; city: string; state: string; pincode: string;
   courier_name: string | null; courier_phone: string | null; tracking_number: string | null; tracking_url: string | null;
+  delivery_note?: string | null;
+  customer_note?: string | null;
+  notes?: string | null;
   items: { product_name: string; pack_size: string; quantity: number; image_url: string | null }[];
   status_updates?: StatusUpdate[];
 };
@@ -25,6 +28,11 @@ const statusLabels: Record<string, string> = {
 const flow = ["paid", "processing", "shipped", "delivered"];
 const money = (value: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(Number(value));
 const dateTime = (value: string) => new Date(value).toLocaleString("en-IN");
+const paymentLabel = (order: Pick<TrackedOrder, "payment_status" | "payment_method">) => {
+  const method = order.payment_method?.trim().toLowerCase();
+  if (method === "cod" || method === "cash_on_delivery" || method === "cash on delivery") return "COD";
+  return order.payment_status === "paid" ? "Paid" : order.payment_status.replaceAll("_", " ");
+};
 
 export default function TrackOrderPage() {
   const { orderNumber = "" } = useParams();
@@ -34,33 +42,48 @@ export default function TrackOrderPage() {
   const [order, setOrder] = useState<TrackedOrder | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const polling = useRef(false);
   const support = siteConfig.phonePrimary;
 
-  const lookup = useCallback(async (rawPhone: string) => {
-    setBusy(true);
-    setError("");
+  const lookup = useCallback(async (rawPhone: string, silent = false) => {
+    if (polling.current) return;
+    polling.current = true;
+    if (!silent) {
+      setBusy(true);
+      setError("");
+    }
     if (!supabase) {
-      setError("Order tracking is not configured.");
-      setBusy(false);
+      if (!silent) setError("Order tracking is not configured.");
+      polling.current = false;
+      if (!silent) setBusy(false);
       return;
     }
     const clean = rawPhone.replace(/\D/g, "");
     if (clean.length < 10 || clean.length > 15) {
-      setError("Enter the phone number used at checkout.");
-      setBusy(false);
+      if (!silent) setError("Enter the phone number used at checkout.");
+      polling.current = false;
+      if (!silent) setBusy(false);
       return;
     }
-    const { data, error: invokeError } = await supabase.functions.invoke("track-order", {
-      body: { order_number: normalized, phone: clean },
-    });
-    if (invokeError || data?.error) {
-      setOrder(null);
-      setError(data?.error ?? "Order details could not be loaded. Check your phone number.");
-    } else {
-      setOrder(data.order as TrackedOrder);
-      saveOrderReference(normalized, clean);
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke("track-order", {
+        body: { order_number: normalized, phone: clean },
+      });
+      if (invokeError || data?.error) {
+        if (!silent) {
+          setOrder(null);
+          setError(data?.error ?? "Order details could not be loaded. Check your phone number.");
+        }
+      } else {
+        setOrder(data.order as TrackedOrder);
+        saveOrderReference(normalized, clean);
+      }
+    } catch {
+      if (!silent) setError("Order details could not be loaded. Please try again.");
+    } finally {
+      polling.current = false;
+      if (!silent) setBusy(false);
     }
-    setBusy(false);
   }, [normalized]);
 
   useEffect(() => {
@@ -70,10 +93,10 @@ export default function TrackOrderPage() {
   useEffect(() => {
     if (!order || !phone) return;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void lookup(phone);
-    }, 30_000);
+      if (document.visibilityState === "visible") void lookup(phone, true);
+    }, 5_000);
     return () => window.clearInterval(timer);
-  }, [lookup, order, phone]);
+  }, [lookup, Boolean(order), phone]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -84,7 +107,8 @@ export default function TrackOrderPage() {
   const cancelled = !!order && (order.order_status === "cancelled" || order.order_status.startsWith("refund") || order.order_status === "refunded");
   const updates = order?.status_updates?.length ? order.status_updates : order ? [{ status: order.order_status, created_at: order.updated_at }] : [];
   const latestUpdate = updates.at(-1);
-  const safeCourierNumber = order?.tracking_number && order.tracking_number !== order.order_number ? order.tracking_number : null;
+  const deliveryNote = order?.delivery_note?.trim() || order?.customer_note?.trim() || order?.notes?.trim() || "";
+  const safeCourierNumber = order?.tracking_number && order.tracking_number !== order.order_number && !/^https?:\/\//i.test(order.tracking_number) ? order.tracking_number : null;
   const address = order ? [order.address_line, order.landmark, [order.city, order.state, order.pincode].filter(Boolean).join(", ")].filter(Boolean) : [];
 
   return <>
@@ -157,6 +181,7 @@ export default function TrackOrderPage() {
               <div className="rounded-2xl border border-[#e4eadf] p-5">
                 <h2 className="font-heading text-lg font-semibold">Delivery details</h2>
                 <div className="mt-3 flex gap-2 text-sm"><MapPin size={16} className="mt-1 shrink-0 text-[#5a963b]" /><p className="leading-6"><strong>{order.customer_name || "Customer"}</strong><br />{address.length ? address.map((line, index) => <span key={`${line}-${index}`}>{line}{index < address.length - 1 && <br />}</span>) : <span className="text-[#788675]">Delivery address is not available. Please contact customer care.</span>}</p></div>
+                {deliveryNote && <div className="mt-4 rounded-xl bg-[#f5f8ef] p-3.5"><p className="text-xs font-bold uppercase tracking-wide text-[#64824f]">Delivery note for customer</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[#536752]">{deliveryNote}</p></div>}
                 {(order.courier_name || safeCourierNumber || order.courier_phone) && <div className="mt-4 border-t border-[#edf0e8] pt-4">
                   <p className="flex items-center gap-2 text-sm font-semibold"><Truck size={16} className="text-[#4b8b37]" />{order.courier_name || "Courier details"}</p>
                   {safeCourierNumber && <p className="mt-2 text-sm text-[#667564]">Courier tracking number: <strong>{safeCourierNumber}</strong></p>}
@@ -168,12 +193,12 @@ export default function TrackOrderPage() {
               <div className="rounded-2xl border border-[#e4eadf] p-5">
                 <h2 className="font-heading text-lg font-semibold">Items & payment</h2>
                 <div className="mt-3 divide-y divide-[#edf0e8]">{order.items.map((item, index) => <div key={`${item.product_name}-${index}`} className="flex justify-between gap-3 py-2 text-sm"><span>{item.product_name}<small className="block text-xs text-[#7b8778]">{item.pack_size} × {item.quantity}</small></span></div>)}</div>
-                <div className="mt-3 flex justify-between border-t pt-3 text-sm"><span className="text-[#718071]">Payment</span><strong className="capitalize">{order.payment_status.replaceAll("_", " ")}</strong></div>
+                <div className="mt-3 flex justify-between border-t pt-3 text-sm"><span className="text-[#718071]">Payment</span><strong>{paymentLabel(order)}</strong></div>
                 <div className="mt-1 flex justify-between text-sm"><span className="text-[#718071]">Total</span><strong>{money(order.total)}</strong></div>
               </div>
             </section>
 
-            <div className="mt-5 flex flex-wrap items-center gap-3 text-sm"><a href={`tel:${support.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-2 rounded-full border border-[#dbe5d3] px-4 py-2 font-semibold text-[#397d2d]"><Phone size={15} />Customer care: {support}</a><span className="text-xs text-[#788675]">Order status refreshes automatically while this page is open.</span></div>
+            <div className="mt-5 flex flex-wrap items-center gap-3 text-sm"><a href={`tel:${support.replace(/[^\d+]/g, "")}`} className="inline-flex items-center gap-2 rounded-full border border-[#dbe5d3] px-4 py-2 font-semibold text-[#397d2d]"><Phone size={15} />Customer care: {support}</a><span className="text-xs text-[#788675]">Order status refreshes every 5 seconds while this page is open.</span></div>
           </>}
         </div>
       </div>

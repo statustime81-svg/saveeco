@@ -1,4 +1,5 @@
 import { ArrowRight, BadgeCheck, Handshake, Leaf, Store } from "lucide-react";
+import { usePartnerActionGuard } from "../../hooks/usePartnerActionGuard";
 
 const headingFont = "var(--font-heading, 'Playfair Display', Georgia, serif)";
 const accentFont = "'Cormorant Garamond', Georgia, serif";
@@ -40,6 +41,8 @@ const partnerPaths = [
 ];
 
 export default function JoinPreview() {
+  const { isBlocked: partnerActionsBlocked, handleClick: handlePartnerActionClick } = usePartnerActionGuard();
+
   return (
     <section
       id="partner-options"
@@ -207,11 +210,14 @@ export default function JoinPreview() {
 
                 <a
                   href={partner.href}
+                  onClick={handlePartnerActionClick}
+                  aria-disabled={partnerActionsBlocked}
+                  tabIndex={partnerActionsBlocked ? -1 : undefined}
                   className={`group/button relative mt-4 inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#245f1d] sm:text-sm ${
                     partner.featured
                       ? "bg-[#4abd00] text-[#143b20] shadow-[0_7px_16px_rgba(74,189,0,.18)] hover:bg-[#43ad00] hover:shadow-[0_10px_20px_rgba(74,189,0,.27)]"
                       : "border border-[#4a8c40] bg-white text-[#24552d] hover:border-[#4abd00] hover:bg-[#eff7e7]"
-                  }`}
+                  } ${partnerActionsBlocked ? "pointer-events-none cursor-not-allowed opacity-50 grayscale" : ""}`}
                 >
                   {partner.button}
                   <ArrowRight

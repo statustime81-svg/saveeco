@@ -1,9 +1,9 @@
 import { NavLink } from "react-router-dom";
 import {
   Award,
-  BarChart3,
   Boxes,
   CircleHelp,
+  FileText,
   FolderTree,
   Image,
   LayoutDashboard,
@@ -30,9 +30,9 @@ const links = [
   { to: "/admin/banners", label: "Banners", icon: PanelsTopLeft },
   { to: "/admin/team", label: "Team", icon: Users },
   { to: "/admin/testimonials", label: "Testimonials", icon: MessageSquare },
+  { to: "/admin/legal", label: "Legal documents", icon: FileText },
   { to: "/admin/certificates", label: "Certificates", icon: Award },
   { to: "/admin/faqs", label: "FAQs", icon: CircleHelp },
-  { to: "/admin/stats", label: "Site stats", icon: BarChart3 },
   { to: "/admin/settings", label: "Settings", icon: Settings },
 ];
 

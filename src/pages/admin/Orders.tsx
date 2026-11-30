@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Check,
   CheckCircle2,
   Clock3,
-  Copy,
   PackageCheck,
   RefreshCw,
   Save,
@@ -32,13 +30,13 @@ type Order = {
   total: number;
   order_status: string;
   payment_status: string;
+  payment_method?: string | null;
   razorpay_payment_id: string | null;
   courier_name: string | null;
   courier_phone: string | null;
-  tracking_number: string | null;
-  tracking_url: string | null;
   created_at: string;
   notes: string | null;
+  customer_note: string | null;
 };
 
 type Item = {
@@ -97,6 +95,13 @@ function paymentTone(status: string) {
   return "border-amber-200 bg-amber-50 text-amber-800";
 }
 
+function paymentLabel(order: Pick<Order, "payment_status" | "payment_method">) {
+  const method = order.payment_method?.trim().toLowerCase();
+  if (method === "cod" || method === "cash_on_delivery" || method === "cash on delivery") return "COD";
+  if (order.payment_status === "paid") return "Paid";
+  return label(order.payment_status);
+}
+
 export default function AdminOrders() {
   const [rows, setRows] = useState<Order[]>([]);
   const [selected, setSelected] = useState<Order | null>(null);
@@ -106,7 +111,6 @@ export default function AdminOrders() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [copied, setCopied] = useState(false);
 
   async function load() {
     if (!supabase) return;
@@ -138,20 +142,6 @@ export default function AdminOrders() {
     else setItems((data ?? []) as Item[]);
   }
 
-  async function copyCustomerLink() {
-    if (!selected) return;
-    const host = window.location.hostname;
-    const base = host === "localhost" || host === "127.0.0.1" ? "https://saveeco.vercel.app" : window.location.origin;
-    const link = `${base}/track/${encodeURIComponent(selected.order_number)}`;
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
-    } catch {
-      window.prompt("Copy this secure customer tracking link. The customer will also need the checkout phone number:", link);
-    }
-  }
-
   async function save() {
     if (!selected || !supabase) return;
     setBusy(true);
@@ -160,16 +150,20 @@ export default function AdminOrders() {
       .from("orders")
       .update({
         order_status: selected.order_status,
-        payment_status: selected.payment_status,
         courier_name: selected.courier_name,
         courier_phone: selected.courier_phone,
-        tracking_number: selected.tracking_number,
-        tracking_url: selected.tracking_url,
-        notes: selected.notes,
+        customer_note: selected.customer_note,
       })
       .eq("id", selected.id);
-    if (saveError) setError(saveError.message);
-    else await load();
+    if (saveError) {
+      setError(saveError.message.includes("customer_note")
+        ? "Delivery note could not be saved. Run supabase/migrations/202611300001_customer_delivery_note.sql in Supabase SQL Editor, then retry."
+        : saveError.message);
+    }
+    else {
+      await load();
+      setSelected(null);
+    }
     setBusy(false);
   }
 
@@ -267,7 +261,7 @@ export default function AdminOrders() {
                       <td className="px-4 py-4"><span className="font-medium text-[#304b35]">{order.customer_name}</span><small className="mt-1 block text-xs text-[#7a8777]">{order.customer_phone}</small></td>
                       <td className="px-4 py-4 text-[#667663]">{new Date(order.created_at).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</td>
                       <td className="px-4 py-4 font-semibold text-[#173b25]">{money(order.total)}</td>
-                      <td className="px-4 py-4"><span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold capitalize ${paymentTone(order.payment_status)}`}>{label(order.payment_status)}</span></td>
+                      <td className="px-4 py-4"><span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-semibold ${paymentTone(order.payment_status)}`}>{paymentLabel(order)}</span></td>
                       <td className="px-4 py-4"><span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${statusTone(order.order_status)}`}><span className="size-1.5 rounded-full bg-current" />{orderStatusLabel(order.order_status)}</span></td>
                       <td className="px-5 py-4 text-right"><button onClick={() => void openOrder(order)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-[#dce5d7] bg-white px-3.5 text-xs font-semibold text-[#286235] transition hover:border-[#a9c497] hover:bg-[#f4f8ef]">Manage order <span aria-hidden="true">→</span></button></td>
                     </tr>
@@ -284,7 +278,7 @@ export default function AdminOrders() {
                     <span className={`shrink-0 rounded-full border px-2 py-1 text-[10px] font-semibold ${statusTone(order.order_status)}`}>{orderStatusLabel(order.order_status)}</span>
                   </div>
                   <div className="flex items-end justify-between gap-3">
-                    <div><p className="text-sm font-medium text-[#304b35]">{order.customer_name}</p><p className="mt-0.5 text-xs text-[#7a8777]">{order.customer_phone}</p><span className={`mt-2 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize ${paymentTone(order.payment_status)}`}>{label(order.payment_status)}</span></div>
+                    <div><p className="text-sm font-medium text-[#304b35]">{order.customer_name}</p><p className="mt-0.5 text-xs text-[#7a8777]">{order.customer_phone}</p><span className={`mt-2 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${paymentTone(order.payment_status)}`}>{paymentLabel(order)}</span></div>
                     <div className="text-right"><p className="font-semibold text-[#173b25]">{money(order.total)}</p><button onClick={() => void openOrder(order)} className="mt-2 rounded-lg bg-[#17652b] px-3 py-2 text-xs font-semibold text-white">Manage</button></div>
                   </div>
                 </article>
@@ -314,7 +308,7 @@ export default function AdminOrders() {
                 </div>
                 <div className="mt-4 space-y-1.5 border-t border-[#e8ecdf] pt-3 text-sm text-[#687568]">
                   <p className="flex justify-between gap-3"><span>Subtotal</span><span>{money(selected.subtotal)}</span></p><p className="flex justify-between gap-3"><span>Discount / delivery / tax</span><span>{money(-selected.discount_total + selected.shipping_fee + selected.tax_total)}</span></p><p className="flex justify-between gap-3 border-t border-[#e8ecdf] pt-2 text-base font-bold text-[#173b25]"><span>Order total</span><span>{money(selected.total)}</span></p>
-                  <p className="pt-1 text-xs">Payment: <span className={`ml-1 inline-flex rounded-full border px-2 py-0.5 font-semibold capitalize ${paymentTone(selected.payment_status)}`}>{label(selected.payment_status)}</span></p>
+                  <p className="pt-1 text-xs">Payment: <span className={`ml-1 inline-flex rounded-full border px-2 py-0.5 font-semibold ${paymentTone(selected.payment_status)}`}>{paymentLabel(selected)}</span></p>
                 </div>
               </section>
 
@@ -322,10 +316,7 @@ export default function AdminOrders() {
                 <div className="rounded-2xl border border-[#e5ebdf] bg-white p-4 sm:p-5">
                   <div className="flex items-center gap-2"><span className="grid size-8 place-items-center rounded-lg bg-[#edf6e7] text-[#43813a]"><PackageCheck size={17} /></span><div><h3 className="font-heading text-lg font-semibold text-[#153b25]">Delivery progress</h3><p className="text-xs text-[#7b8778]">Update the status customers see on their tracking page.</p></div></div>
                   <label className="mt-4 block text-xs font-semibold text-[#536752]">Order status<select className={input} value={selected.order_status} onChange={(event) => setSelected({ ...selected, order_status: event.target.value })}>{statuses.map((status) => <option key={status} value={status}>{orderStatusLabel(status)}</option>)}</select></label>
-                  <label className="mt-3 block text-xs font-semibold text-[#536752]">Payment status<select className={input} value={selected.payment_status} onChange={(event) => setSelected({ ...selected, payment_status: event.target.value })}>{["pending", "paid", "failed", "expired", "refund_pending", "refunded"].map((status) => <option key={status} value={status}>{label(status)}</option>)}</select></label>
-                  <div className="mt-4 rounded-xl border border-[#e2e9dc] bg-[#f7faf3] p-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-bold text-[#385b38]">Customer tracking link</p><p className="mt-0.5 text-xs text-[#788675]">Share this link so the customer can follow delivery updates.</p></div><button type="button" onClick={() => void copyCustomerLink()} className="inline-flex min-h-9 items-center gap-2 rounded-lg bg-white px-3 text-xs font-bold text-[#34772d] shadow-sm ring-1 ring-[#dce8d2] transition hover:bg-[#eff7e9]">{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? "Link copied" : "Copy link"}</button></div>
-                  </div>
+                  <div className="mt-4 rounded-xl border border-[#e2e9dc] bg-[#f7faf3] px-3.5 py-3"><p className="text-xs font-bold text-[#385b38]">Payment status</p><p className="mt-1 text-sm font-semibold text-[#32643a]">{paymentLabel(selected)} <span className="font-normal text-[#788675]">(updated automatically)</span></p></div>
                 </div>
 
                 <div className="rounded-2xl border border-[#e5ebdf] bg-white p-4 sm:p-5">
@@ -333,16 +324,16 @@ export default function AdminOrders() {
                   <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <label className="block text-xs font-semibold text-[#536752]">Courier name<input className={input} value={selected.courier_name ?? ""} onChange={(event) => setSelected({ ...selected, courier_name: event.target.value })} /></label>
                     <label className="block text-xs font-semibold text-[#536752]">Delivery person phone<input type="tel" className={input} value={selected.courier_phone ?? ""} onChange={(event) => setSelected({ ...selected, courier_phone: event.target.value })} /></label>
-                    <label className="block text-xs font-semibold text-[#536752] sm:col-span-2">Tracking / AWB number<input placeholder="Enter the courier-provided AWB number" className={input} value={selected.tracking_number ?? ""} onChange={(event) => setSelected({ ...selected, tracking_number: event.target.value })} /></label>
-                    <label className="block text-xs font-semibold text-[#536752] sm:col-span-2">Courier tracking website URL<input type="url" placeholder="https://courier.example/track/…" className={input} value={selected.tracking_url ?? ""} onChange={(event) => setSelected({ ...selected, tracking_url: event.target.value })} /><span className="mt-1 block font-normal text-[#788675]">Paste the courier’s actual tracking page, if available.</span></label>
-                    <label className="block text-xs font-semibold text-[#536752] sm:col-span-2">Internal note<textarea className={`${input} h-20 resize-y py-2`} value={selected.notes ?? ""} onChange={(event) => setSelected({ ...selected, notes: event.target.value })} /></label>
+                    <label className="block text-xs font-semibold text-[#536752] sm:col-span-2">Delivery note for customer<textarea placeholder="Write a note that the customer can see in Delivery details" className={`${input} h-24 resize-y py-2`} value={selected.customer_note ?? ""} onChange={(event) => setSelected({ ...selected, customer_note: event.target.value })} /><span className="mt-1 block font-normal text-[#788675]">This note will appear on the customer’s order tracking page.</span></label>
                   </div>
                 </div>
               </section>
             </div>
 
             <footer className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-[#e8ecdf] bg-[#fffefa]/95 px-4 py-3 backdrop-blur sm:px-6">
-              <p className="text-xs text-[#84907f]">Save to publish delivery updates to the tracking page.</p>
+              <div className="min-w-0 flex-1">
+                {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p> : <p className="text-xs text-[#84907f]">Save to publish delivery updates to the tracking page.</p>}
+              </div>
               <button disabled={busy} onClick={() => void save()} className="inline-flex h-11 items-center gap-2 rounded-full bg-[#4abd00] px-5 text-sm font-bold text-[#173b25] shadow-[0_5px_14px_rgba(74,189,0,.16)] transition hover:bg-[#43ad00] disabled:opacity-60"><Save size={15} />{busy ? "Saving…" : "Save order updates"}</button>
             </footer>
           </section>

@@ -8,6 +8,7 @@ import { Link } from "react-router-dom";
 import { siteConfig } from "../../lib/siteConfig";
 import logo from "../../assets/saveeco-logo.png";
 import clickkartLogo from "../../assets/clickkart-logo.webp";
+import { usePartnerActionGuard } from "../../hooks/usePartnerActionGuard";
 
 const headingFont = "var(--font-heading, 'Playfair Display', Georgia, serif)";
 const accentFont = "'Cormorant Garamond', Georgia, serif";
@@ -24,6 +25,7 @@ const footerLinks = [
   { label: "Gallery", href: "/gallery" },
   { label: "Contact", href: "/contact" },
   { label: "Privacy", href: "/privacy" },
+  { label: "Legal", href: "/legal" },
   { label: "Terms", href: "/terms" },
 ];
 
@@ -39,6 +41,8 @@ function FooterSocialIcon({ kind }: { kind: "facebook" | "x" | "youtube" }) {
 }
 
 export default function Footer() {
+  const { isBlocked: partnerActionsBlocked, handleClick: handlePartnerActionClick } = usePartnerActionGuard();
+
   return (
     <footer
       style={{ fontFamily: bodyFont }}
@@ -129,8 +133,11 @@ export default function Footer() {
             </p>
             <div className="mt-3 space-y-2.5 text-sm text-[#d5e2d1]">
               <a
-                className="saveeco-footer__text-link group flex items-center justify-between gap-2 transition-colors hover:text-[#b8e48c]"
                 href={memberLoginUrl}
+                onClick={handlePartnerActionClick}
+                aria-disabled={partnerActionsBlocked}
+                tabIndex={partnerActionsBlocked ? -1 : undefined}
+                className={`saveeco-footer__text-link group flex items-center justify-between gap-2 transition-colors hover:text-[#b8e48c] ${partnerActionsBlocked ? "pointer-events-none cursor-not-allowed opacity-50 grayscale" : ""}`}
               >
                 Member Login
                 <ArrowUpRight
@@ -140,8 +147,11 @@ export default function Footer() {
                 />
               </a>
               <a
-                className="saveeco-footer__text-link group flex items-center justify-between gap-2 transition-colors hover:text-[#b8e48c]"
                 href={joinNowUrl}
+                onClick={handlePartnerActionClick}
+                aria-disabled={partnerActionsBlocked}
+                tabIndex={partnerActionsBlocked ? -1 : undefined}
+                className={`saveeco-footer__text-link group flex items-center justify-between gap-2 transition-colors hover:text-[#b8e48c] ${partnerActionsBlocked ? "pointer-events-none cursor-not-allowed opacity-50 grayscale" : ""}`}
               >
                 Join Now
                 <ArrowUpRight

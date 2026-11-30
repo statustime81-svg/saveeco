@@ -12,6 +12,7 @@ const adminDestinations = [
   { label: "Gallery", to: "/admin/gallery", terms: "gallery photos videos media" },
   { label: "Categories", to: "/admin/categories", terms: "categories collections" },
   { label: "Certificates", to: "/admin/certificates", terms: "certificates documents" },
+  { label: "Legal documents", to: "/admin/legal", terms: "legal files policies pdf doc docx" },
 ];
 
 export default function AdminHeader() {

@@ -19,6 +19,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import saveEcoLogo from "../../assets/saveeco-navbar-logo.png";
 import { useCategories } from "../../hooks/useCategories";
+import { usePartnerActionGuard } from "../../hooks/usePartnerActionGuard";
 import { useCart } from "../cart/CartContext";
 
 const memberLoginUrl = "https://app.saveeco.in/login";
@@ -73,6 +74,7 @@ export default function Navbar() {
   const { t } = useTranslation();
   const location = useLocation();
   const { count: cartCount } = useCart();
+  const { isBlocked: partnerActionsBlocked, handleClick: handlePartnerActionClick } = usePartnerActionGuard();
 
   const scrollToHomeTop = () => {
     if (location.pathname === "/") {
@@ -355,14 +357,20 @@ export default function Navbar() {
           <Link to="/cart" aria-label={`Shopping cart, ${cartCount} items`} title="Cart" className="relative grid size-10 place-items-center rounded-full border border-[#dce8d2] bg-white text-[#315e34] transition hover:-translate-y-0.5 hover:bg-[#f2f8eb]"><ShoppingCart size={18}/>{cartCount>0&&<span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-[#4abd00] px-1 text-[10px] font-bold text-[#173b25]">{cartCount}</span>}</Link>
           <a
             href={memberLoginUrl}
-            className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#26733a] bg-white px-5 text-sm font-semibold text-[#185d2d] transition hover:bg-[#f1f7ef]"
+            onClick={handlePartnerActionClick}
+            aria-disabled={partnerActionsBlocked}
+            tabIndex={partnerActionsBlocked ? -1 : undefined}
+            className={`inline-flex min-h-11 items-center justify-center rounded-full border border-[#26733a] bg-white px-5 text-sm font-semibold text-[#185d2d] transition hover:bg-[#f1f7ef] ${partnerActionsBlocked ? "pointer-events-none cursor-not-allowed opacity-50 grayscale" : ""}`}
           >
             {t("actions.memberLogin")}
           </a>
 
           <a
             href={joinNowUrl}
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#4abd00] px-5 text-sm font-semibold text-[#173a18] shadow-[0_5px_14px_rgba(74,189,0,.18)] transition hover:-translate-y-0.5 hover:bg-[#3da700]"
+            onClick={handlePartnerActionClick}
+            aria-disabled={partnerActionsBlocked}
+            tabIndex={partnerActionsBlocked ? -1 : undefined}
+            className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#4abd00] px-5 text-sm font-semibold text-[#173a18] shadow-[0_5px_14px_rgba(74,189,0,.18)] transition hover:-translate-y-0.5 hover:bg-[#3da700] ${partnerActionsBlocked ? "pointer-events-none cursor-not-allowed opacity-50 grayscale" : ""}`}
           >
             <Leaf size={15} aria-hidden="true" />
             {t("actions.joinNow")}
@@ -602,14 +610,20 @@ export default function Navbar() {
             <Link to="/cart" onClick={() => setMenuOpen(false)} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full border border-[#dce8d2] px-4 text-sm font-semibold text-[#185d2d]"><ShoppingCart size={16}/> Cart{cartCount>0&&` (${cartCount})`}</Link>
             <a
               href={memberLoginUrl}
-              className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-[#26733a] px-4 text-sm font-semibold text-[#185d2d]"
+              onClick={handlePartnerActionClick}
+              aria-disabled={partnerActionsBlocked}
+              tabIndex={partnerActionsBlocked ? -1 : undefined}
+              className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-[#26733a] px-4 text-sm font-semibold text-[#185d2d] ${partnerActionsBlocked ? "pointer-events-none cursor-not-allowed opacity-50 grayscale" : ""}`}
             >
               {t("actions.memberLogin")}
             </a>
 
             <a
               href={joinNowUrl}
-              className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[#4abd00] px-4 text-sm font-semibold text-[#173a18] hover:bg-[#3da700]"
+              onClick={handlePartnerActionClick}
+              aria-disabled={partnerActionsBlocked}
+              tabIndex={partnerActionsBlocked ? -1 : undefined}
+              className={`inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-[#4abd00] px-4 text-sm font-semibold text-[#173a18] hover:bg-[#3da700] ${partnerActionsBlocked ? "pointer-events-none cursor-not-allowed opacity-50 grayscale" : ""}`}
             >
               <Leaf size={15} aria-hidden="true" />
               {t("actions.joinNow")}
