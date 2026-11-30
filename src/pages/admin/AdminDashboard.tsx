@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   ArrowUpRight,
-  CalendarDays,
   ClipboardList,
   Image as ImageIcon,
   MessageCircle,
@@ -26,7 +25,8 @@ type EnquiryRow = { id: string; name: string; subject: string | null; created_at
 type PartnerRow = { id: string; name: string; firm_name: string | null; created_at: string };
 type GalleryRow = { id: string; title_en: string | null; created_at: string };
 type ActivityRow = { id: string; title: string; detail: string; created_at: string; route: string; kind: string };
-type ProductDay = { key: string; day: string; date: string; count: number };
+type OrderRange = "today" | "week" | "year";
+type OrderTrendPoint = { key: string; label: string; detail: string; count: number };
 
 const emptyCounts: Counts = { products: 0, enquiries: 0, partners: 0, gallery: 0 };
 
@@ -88,82 +88,204 @@ function formatActivityDate(value: string) {
   return date.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
 }
 
-function ProductWeekChart({ data, loading }: { data: ProductDay[]; loading: boolean }) {
-  const [activeDay, setActiveDay] = useState<string | null>(null);
-  const peak = Math.max(5, ...data.map((item) => item.count));
-  const scale = Math.ceil(peak / 5) * 5;
-  const chartTop = 27;
-  const chartHeight = 148;
-  const baseline = chartTop + chartHeight;
-  const slot = 700 / Math.max(data.length, 1);
+function OrdersTrendChart() {
+  const [range, setRange] = useState<OrderRange>("week");
+  const [orderDates, setOrderDates] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [activePoint, setActivePoint] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const now = new Date();
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    if (range === "week") start.setDate(start.getDate() - 6);
+    if (range === "year") {
+      start.setDate(1);
+      start.setMonth(start.getMonth() - 11);
+    }
+    const end = new Date(now);
+    end.setHours(0, 0, 0, 0);
+    end.setDate(end.getDate() + 1);
+
+    async function loadOrders() {
+      setLoading(true);
+      setError("");
+      setActivePoint(null);
+      if (!supabase) {
+        setOrderDates([]);
+        setError("Supabase is not configured.");
+        setLoading(false);
+        return;
+      }
+
+      try {
+        const timestamps: string[] = [];
+        const pageSize = 1000;
+        for (let from = 0; from < 50000; from += pageSize) {
+          const { data, error: queryError } = await supabase
+            .from("orders")
+            .select("created_at")
+            .gte("created_at", start.toISOString())
+            .lt("created_at", end.toISOString())
+            .order("created_at", { ascending: true })
+            .range(from, from + pageSize - 1);
+          if (queryError) throw queryError;
+          const page = (data ?? []) as Array<{ created_at: string }>;
+          timestamps.push(...page.map((order) => order.created_at));
+          if (page.length < pageSize) break;
+        }
+        if (active) setOrderDates(timestamps);
+      } catch (loadError) {
+        if (!active) return;
+        setError(loadError instanceof Error ? loadError.message : "Orders could not be loaded.");
+        setOrderDates([]);
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void loadOrders();
+    return () => { active = false; };
+  }, [range]);
+
+  const points = useMemo<OrderTrendPoint[]>(() => {
+    const now = new Date();
+    if (range === "today") {
+      const hours = [0, 3, 6, 9, 12, 15, 18, 21];
+      return hours.map((hour) => {
+        const tickDate = new Date(now);
+        tickDate.setHours(hour, 0, 0, 0);
+        const endDate = new Date(tickDate);
+        endDate.setHours(endDate.getHours() + 3);
+        return {
+          key: String(hour),
+          label: tickDate.toLocaleTimeString("en-IN", { hour: "numeric", hour12: true }).replace(" ", ""),
+          detail: `${tickDate.toLocaleTimeString("en-IN", { hour: "numeric", hour12: true })} – ${endDate.toLocaleTimeString("en-IN", { hour: "numeric", hour12: true })}`,
+          count: orderDates.filter((stamp) => Math.floor(new Date(stamp).getHours() / 3) === hour / 3).length,
+        };
+      });
+    }
+    if (range === "week") {
+      return Array.from({ length: 7 }, (_, index) => {
+        const day = new Date(now);
+        day.setHours(0, 0, 0, 0);
+        day.setDate(day.getDate() - 6 + index);
+        const key = getDayKey(day);
+        return {
+          key,
+          label: day.toLocaleDateString("en-IN", { weekday: "short" }),
+          detail: day.toLocaleDateString("en-IN", { day: "2-digit", month: "short" }),
+          count: orderDates.filter((stamp) => getDayKey(new Date(stamp)) === key).length,
+        };
+      });
+    }
+    const firstMonth = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+    return Array.from({ length: 12 }, (_, index) => {
+      const month = new Date(firstMonth.getFullYear(), firstMonth.getMonth() + index, 1);
+      const key = `${month.getFullYear()}-${month.getMonth()}`;
+      return {
+        key,
+        label: month.toLocaleDateString("en-IN", { month: "short" }),
+        detail: month.toLocaleDateString("en-IN", { month: "long", year: "numeric" }),
+        count: orderDates.filter((stamp) => {
+          const date = new Date(stamp);
+          return date.getFullYear() === month.getFullYear() && date.getMonth() === month.getMonth();
+        }).length,
+      };
+    });
+  }, [orderDates, range]);
+
+  const total = points.reduce((sum, point) => sum + point.count, 0);
+  const maxValue = Math.max(4, ...points.map((point) => point.count));
+  const scale = Math.ceil(maxValue / 4) * 4;
+  const left = 54;
+  const right = 730;
+  const top = 26;
+  const baseline = 174;
+  const chartHeight = baseline - top;
+  const step = (right - left) / Math.max(points.length - 1, 1);
+  const plotted = points.map((point, index) => ({ ...point, x: left + step * index, y: baseline - (point.count / scale) * chartHeight }));
+  const linePath = plotted.reduce((path, point, index) => {
+    if (index === 0) return `M ${point.x} ${point.y}`;
+    const previous = plotted[index - 1];
+    const previousPrevious = plotted[Math.max(0, index - 2)];
+    const next = plotted[Math.min(plotted.length - 1, index + 1)];
+    const controlOneX = previous.x + (point.x - previousPrevious.x) / 6;
+    const controlOneY = previous.y + (point.y - previousPrevious.y) / 6;
+    const controlTwoX = point.x - (next.x - previous.x) / 6;
+    const controlTwoY = point.y - (next.y - previous.y) / 6;
+    return `${path} C ${controlOneX} ${controlOneY}, ${controlTwoX} ${controlTwoY}, ${point.x} ${point.y}`;
+  }, "");
+  const areaPath = plotted.length ? `${linePath} L ${right} ${baseline} L ${left} ${baseline} Z` : "";
+  const selected = activePoint === null ? null : plotted[activePoint];
+  const tooltipX = selected ? Math.min(Math.max(selected.x - 58, left), right - 116) : left;
+  const tooltipY = selected ? Math.max(5, selected.y - 56) : top;
 
   return (
-    <div className="admin-week-chart mt-4 overflow-hidden rounded-2xl border border-[#eee6d5] bg-[radial-gradient(ellipse_at_50%_0%,rgba(235,245,220,.42),transparent_62%),rgba(255,253,248,.92)] px-2 pt-2 transition duration-300 sm:px-4">
+    <div className="admin-orders-chart">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-[.6rem] font-extrabold uppercase tracking-[.17em] text-[#79915d]">ORDER ANALYTICS</p>
+          <h2 className="mt-1 font-heading text-xl font-semibold tracking-[-.025em] text-[#173b25] sm:text-2xl">Orders overview</h2>
+          <p className="mt-1 text-xs text-[#718071]">Orders placed during the selected period</p>
+        </div>
+        <div className="inline-flex rounded-full border border-[#e5e9db] bg-[#f8f8f0] p-1" role="group" aria-label="Select order chart period">
+          {([["today", "Today"], ["week", "1 week"], ["year", "1 year"]] as const).map(([key, label]) => (
+            <button key={key} type="button" onClick={() => setRange(key)} aria-pressed={range === key} className={`min-h-8 rounded-full px-3 text-[.68rem] font-bold transition duration-300 ${range === key ? "bg-[#174b2b] text-white shadow-[0_4px_12px_rgba(23,75,43,.2)]" : "text-[#73816e] hover:bg-white hover:text-[#285d30]"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-4 flex items-end justify-between gap-4">
+        <div><p className="text-[.65rem] font-semibold text-[#788675]">{range === "today" ? "Today" : range === "week" ? "Last 7 days" : "Last 12 months"}</p><p className="mt-0.5 font-heading text-3xl font-semibold leading-none tabular-nums tracking-[-.045em] text-[#173b25]">{loading ? "…" : total}<span className="ml-2 font-body text-xs font-semibold tracking-normal text-[#7c8a76]">orders</span></p></div>
+        {error && <p role="status" className="text-right text-[.68rem] text-[#9b5547]">{error}</p>}
+      </div>
+
       <style>{`
-        .admin-week-bar { cursor: crosshair; }
-        .admin-week-bar rect.admin-week-bar-shape { transform-box: fill-box; transform-origin: center bottom; transition: transform 320ms cubic-bezier(.2,.8,.2,1), filter 320ms ease; }
-        .admin-week-bar .admin-week-hit { fill: transparent; transition: fill 240ms ease; }
-        .admin-week-bar:hover .admin-week-hit, .admin-week-bar:focus .admin-week-hit, .admin-week-bar.is-active .admin-week-hit { fill: rgba(74, 189, 0, .095); }
-        .admin-week-bar:hover rect.admin-week-bar-shape, .admin-week-bar:focus rect.admin-week-bar-shape, .admin-week-bar.is-active rect.admin-week-bar-shape { transform: scale(1.13, 1.055); filter: drop-shadow(0 7px 8px rgba(43, 113, 28, .28)); }
-        .admin-week-bar .admin-week-tooltip { opacity: 0; transform: translateY(5px); transform-box: fill-box; transform-origin: center; transition: opacity 180ms ease, transform 240ms cubic-bezier(.2,.8,.2,1); pointer-events: none; }
-        .admin-week-bar:hover .admin-week-tooltip, .admin-week-bar:focus .admin-week-tooltip, .admin-week-bar.is-active .admin-week-tooltip { opacity: 1; transform: translateY(0); }
-        .admin-week-bar:focus { outline: none; }
-        .admin-week-bar .admin-week-value { opacity: .74; transition: opacity 180ms ease, transform 180ms ease; transform-box: fill-box; transform-origin: center; }
-        .admin-week-bar:hover .admin-week-value, .admin-week-bar:focus .admin-week-value { opacity: 1; transform: translateY(-2px); }
-        .admin-week-bar rect.admin-week-bar-shape { animation: admin-week-rise 650ms cubic-bezier(.2,.8,.2,1) both; }
-        @keyframes admin-week-rise { from { transform: scaleY(.08); opacity: .35; } to { transform: scaleY(1); opacity: 1; } }
-        @media (prefers-reduced-motion: reduce) { .admin-week-bar rect.admin-week-bar-shape, .admin-week-bar .admin-week-tooltip, .admin-week-chart { animation: none; transition: none; } }
+        .admin-orders-chart { min-width: 0; }
+        .admin-orders-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: admin-orders-draw 900ms cubic-bezier(.2,.75,.25,1) 80ms forwards; }
+        .admin-orders-area { opacity: 0; animation: admin-orders-area-in 720ms ease 260ms forwards; }
+        .admin-orders-point { cursor: crosshair; }
+        .admin-orders-dot, .admin-orders-guide { transition: r 200ms ease, opacity 200ms ease; }
+        .admin-orders-tooltip { pointer-events: none; animation: admin-orders-tooltip-in 180ms ease both; }
+        @keyframes admin-orders-draw { to { stroke-dashoffset: 0; } }
+        @keyframes admin-orders-area-in { to { opacity: 1; } }
+        @keyframes admin-orders-tooltip-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        @media (prefers-reduced-motion: reduce) { .admin-orders-line, .admin-orders-area, .admin-orders-tooltip { animation: none; opacity: 1; stroke-dashoffset: 0; } }
       `}</style>
-      <svg viewBox="0 0 760 235" className="h-[205px] w-full sm:h-[225px]" role="img" aria-label="Products added each day over the last seven days">
-        {[0, 1, 2, 3, 4].map((line) => {
-          const value = Math.round((scale / 4) * line);
-          const y = baseline - (value / scale) * chartHeight;
-          return (
-            <g key={line}>
-              <line x1="43" x2="748" y1={y} y2={y} stroke="#e9e4d7" strokeDasharray={line === 0 ? "0" : "3 5"} />
-              <text x="32" y={y + 4} textAnchor="end" fill="#78816f" fontSize="10" fontFamily="Manrope, sans-serif">{value}</text>
-            </g>
-          );
-        })}
-        {data.map((item, index) => {
-          const center = 48 + slot * index + slot / 2;
-          const height = item.count ? Math.max(5, (item.count / scale) * chartHeight) : 0;
-          const barWidth = Math.min(48, slot * 0.53);
-          return (
-            <g
-              key={item.key}
-              className={`admin-week-bar${activeDay === item.key ? " is-active" : ""}`}
-              tabIndex={0}
-              aria-label={`${item.day}, ${item.date}: ${item.count} products added`}
-              onMouseEnter={() => setActiveDay(item.key)}
-              onMouseLeave={() => setActiveDay(null)}
-              onFocus={() => setActiveDay(item.key)}
-              onBlur={() => setActiveDay(null)}
-            >
-              <rect className="admin-week-hit" x={center - slot / 2} y={chartTop} width={slot} height={chartHeight + 20} rx="9" />
-              {item.count > 0 && <rect x={center - barWidth / 2} y={baseline - height} width={barWidth} height={height} rx="7" fill="url(#admin-green-bar)" className="admin-week-bar-shape" style={{ animationDelay: `${index * 70}ms` }} />}
-              <g className="admin-week-tooltip">
-                <rect x={Math.min(Math.max(center - 55, 43), 637)} y={Math.max(3, baseline - height - 48)} width="110" height="38" rx="11" fill="#173b25" />
-                <text x={Math.min(Math.max(center, 98), 692)} y={Math.max(3, baseline - height - 48) + 16} textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="700" fontFamily="Manrope, sans-serif">
-                  {item.count} {item.count === 1 ? "product" : "products"}
-                </text>
-                <text x={Math.min(Math.max(center, 98), 692)} y={Math.max(3, baseline - height - 48) + 29} textAnchor="middle" fill="#cfe8bc" fontSize="9" fontWeight="500" fontFamily="Manrope, sans-serif">
-                  {item.day}, {item.date}
-                </text>
-              </g>
-              {item.count > 0 && <text className="admin-week-value" x={center} y={baseline - height - 7} textAnchor="middle" fill="#254c2c" fontSize="11" fontWeight="700" fontFamily="Manrope, sans-serif">{item.count}</text>}
-              <text x={center} y="201" textAnchor="middle" fill="#5f6d5a" fontSize="11" fontWeight="600" fontFamily="Manrope, sans-serif">{item.day}</text>
-              <text x={center} y="216" textAnchor="middle" fill="#929681" fontSize="9" fontFamily="Manrope, sans-serif">{item.date}</text>
-            </g>
-          );
-        })}
+      <svg viewBox="0 0 760 226" className="mt-2 h-[205px] w-full overflow-visible sm:h-[225px]" role="img" aria-label={`Orders trend for ${range === "today" ? "today" : range === "week" ? "the last seven days" : "the last twelve months"}`}>
         <defs>
-          <linearGradient id="admin-green-bar" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#6aa51e" />
-            <stop offset="100%" stopColor="#357d22" />
-          </linearGradient>
+          <linearGradient id="orders-area-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#79b944" stopOpacity=".27" /><stop offset="100%" stopColor="#79b944" stopOpacity=".015" /></linearGradient>
+          <linearGradient id="orders-line-stroke" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stopColor="#8abf4f" /><stop offset="52%" stopColor="#4abd00" /><stop offset="100%" stopColor="#236b34" /></linearGradient>
+          <filter id="orders-line-glow" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="3.5" result="blur" /><feComposite in="SourceGraphic" in2="blur" operator="over" /></filter>
         </defs>
-        {loading && <text x="380" y="105" textAnchor="middle" fill="#6e7f68" fontSize="13" fontFamily="Manrope, sans-serif">Loading weekly data…</text>}
+        {[0, 1, 2, 3, 4].map((tick) => {
+          const value = Math.round((scale / 4) * tick);
+          const y = baseline - (value / scale) * chartHeight;
+          return <g key={tick}><line x1={left} x2={right} y1={y} y2={y} stroke="#e8ecdf" strokeDasharray={tick === 0 ? "0" : "3 6"} /><text x="39" y={y + 3} textAnchor="end" fill="#84907d" fontSize="9" fontFamily="Manrope, sans-serif">{value}</text></g>;
+        })}
+        {selected && <rect x={Math.max(left, selected.x - step * .38)} y={top} width={Math.min(step * .76, right - Math.max(left, selected.x - step * .38))} height={chartHeight} rx="12" fill="#78b83b" opacity=".08" />}
+        {!loading && plotted.length > 1 && <path d={areaPath} fill="url(#orders-area-fill)" className="admin-orders-area" />}
+        {!loading && plotted.length > 1 && <path d={linePath} pathLength="1" fill="none" stroke="url(#orders-line-stroke)" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" opacity=".17" filter="url(#orders-line-glow)" />}
+        {!loading && plotted.length > 1 && <path d={linePath} pathLength="1" fill="none" stroke="url(#orders-line-stroke)" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" className="admin-orders-line" />}
+        {!loading && plotted.map((point, index) => {
+          const bandWidth = Math.max(28, step);
+          const bandX = Math.max(left, point.x - bandWidth / 2);
+          return <g key={point.key} tabIndex={0} role="group" aria-label={`${point.label} ${point.detail}: ${point.count} orders`} onMouseEnter={() => setActivePoint(index)} onMouseLeave={() => setActivePoint(null)} onFocus={() => setActivePoint(index)} onBlur={() => setActivePoint(null)} className="admin-orders-point">
+            <rect x={bandX} y={top} width={Math.min(bandWidth, right - bandX)} height={chartHeight} fill="transparent" />
+            <line x1={point.x} x2={point.x} y1={point.y} y2={baseline} stroke="#4a9b35" strokeDasharray="3 5" opacity={selected?.key === point.key ? ".5" : "0"} className="admin-orders-guide" />
+            <circle cx={point.x} cy={point.y} r={selected?.key === point.key ? "8" : "4.5"} fill="#fffdf8" stroke="#39832e" strokeWidth={selected?.key === point.key ? "3" : "2.5"} className="admin-orders-dot" />
+            <text x={point.x} y="197" textAnchor="middle" fill="#586a55" fontSize="10" fontWeight="700" fontFamily="Manrope, sans-serif">{point.label}</text>
+            <text x={point.x} y="212" textAnchor="middle" fill="#929b87" fontSize="8.5" fontFamily="Manrope, sans-serif">{range === "today" ? "" : point.detail}</text>
+          </g>;
+        })}
+        {selected && <g className="admin-orders-tooltip"><rect x={tooltipX} y={tooltipY} width="116" height="42" rx="11" fill="#173b25" /><text x={tooltipX + 58} y={tooltipY + 17} textAnchor="middle" fill="#fff" fontSize="11" fontWeight="700" fontFamily="Manrope, sans-serif">{selected.count} {selected.count === 1 ? "order" : "orders"}</text><text x={tooltipX + 58} y={tooltipY + 32} textAnchor="middle" fill="#cfe8bc" fontSize="9" fontFamily="Manrope, sans-serif">{selected.detail}</text></g>}
+        {loading && <text x="380" y="104" textAnchor="middle" fill="#718071" fontSize="12" fontFamily="Manrope, sans-serif">Loading order activity…</text>}
+        {!loading && !error && total === 0 && <text x="380" y="92" textAnchor="middle" fill="#718071" fontSize="11" fontFamily="Manrope, sans-serif">No orders in this period yet</text>}
       </svg>
     </div>
   );
@@ -176,7 +298,6 @@ export default function AdminDashboard() {
   const [enquiries, setEnquiries] = useState<EnquiryRow[]>([]);
   const [partners, setPartners] = useState<PartnerRow[]>([]);
   const [gallery, setGallery] = useState<GalleryRow[]>([]);
-  const [productDates, setProductDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [countsLoading, setCountsLoading] = useState(true);
   const [weekCountsLoading, setWeekCountsLoading] = useState(true);
@@ -252,31 +373,12 @@ export default function AdminDashboard() {
       setEnquiries((recentEnquiries.data ?? []) as EnquiryRow[]);
       setPartners((recentPartners.data ?? []) as PartnerRow[]);
       setGallery((recentGallery.data ?? []) as GalleryRow[]);
-      setProductDates((productsWeek.data ?? []).map((row) => row.created_at));
       setLoading(false);
     }
 
     void loadDashboard();
     return () => { active = false; };
   }, []);
-
-  const chartData = useMemo(() => {
-    const days: ProductDay[] = [];
-    for (let offset = 6; offset >= 0; offset -= 1) {
-      const date = new Date();
-      date.setHours(0, 0, 0, 0);
-      date.setDate(date.getDate() - offset);
-      const key = getDayKey(date);
-      const count = productDates.filter((stamp) => getDayKey(new Date(stamp)) === key).length;
-      days.push({
-        key,
-        day: date.toLocaleDateString("en-IN", { weekday: "short" }),
-        date: date.toLocaleDateString("en-IN", { day: "2-digit", month: "short" }),
-        count,
-      });
-    }
-    return days;
-  }, [productDates]);
 
   const activity = useMemo<ActivityRow[]>(() => [
     ...products.map((item) => ({ id: item.id, title: "New product added", detail: item.name_en, created_at: item.created_at, route: "/admin/products", kind: "product" })),
@@ -368,15 +470,8 @@ export default function AdminDashboard() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[1.18fr_.82fr]">
-        <article className="admin-dashboard-panel group min-w-0 rounded-[1.35rem] border border-[#ebe4d5] bg-[#fffdf8]/95 p-4 shadow-[0_8px_24px_rgba(39,61,36,.07)] transition duration-300 hover:-translate-y-1 hover:border-[#d5e4c2] hover:shadow-[0_18px_38px_rgba(39,61,36,.12)] sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-[.6rem] font-extrabold uppercase tracking-[.17em] text-[#79915d]">Products added (last 7 days)</p>
-              <h2 className="mt-1 font-heading text-xl font-semibold tracking-[-.025em] text-[#173b25] sm:text-2xl">Weekly performance</h2>
-            </div>
-            <span className="inline-flex min-h-8 items-center gap-2 rounded-full border border-[#e3dcc9] bg-[#faf6eb] px-3 text-[.68rem] font-semibold text-[#647153] transition duration-200 group-hover:border-[#cfe2b7] group-hover:bg-[#f2f8e9] group-hover:text-[#397d1e]"><CalendarDays size={14} className="transition-transform duration-300 group-hover:rotate-[-8deg]" /> This week</span>
-          </div>
-          <ProductWeekChart data={chartData} loading={loading} />
+        <article className="admin-dashboard-panel min-w-0 rounded-[1.35rem] border border-[#ebe4d5] bg-[#fffdf8]/95 p-4 shadow-[0_8px_24px_rgba(39,61,36,.07)] sm:p-5">
+          <OrdersTrendChart />
         </article>
 
         <article className="admin-dashboard-panel overflow-hidden rounded-[1.35rem] border border-[#ebe4d5] bg-[#fffdf8]/95 shadow-[0_8px_24px_rgba(39,61,36,.07)]">
