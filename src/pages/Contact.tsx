@@ -1,10 +1,15 @@
-import { ArrowUpRight, Leaf, Mail, MapPin, Navigation, Sprout } from "lucide-react";
+import { ArrowUpRight, Leaf, Mail, MapPin, Navigation, Phone, Sprout } from "lucide-react";
 import ContactForm from "../components/forms/ContactForm";
 import PublicPageLayout from "../components/layout/PublicPageLayout";
 import { siteConfig } from "../lib/siteConfig";
 import contactHero from "../assets/contact-seedling-bg.png";
+import { useSettings } from "../hooks/useSettings";
 
 export default function Contact() {
+  const { data: publicSettings } = useSettings<{ support_email?: string; support_phone?: string }>();
+  const supportEmail = publicSettings?.support_email?.trim() || siteConfig.email;
+  const supportPhone = publicSettings?.support_phone?.trim() || `${siteConfig.phonePrimary} / ${siteConfig.phoneSecondary}`;
+  const supportPhoneHref = supportPhone.replace(/[^\d+]/g, "");
   const mapQuery = encodeURIComponent(siteConfig.address);
   const mapUrl = `https://www.google.com/maps/search/?api=1&query=${mapQuery}`;
 
@@ -54,7 +59,7 @@ export default function Contact() {
               </div>
 
               <a
-                href={`mailto:${siteConfig.email}`}
+                href={`mailto:${supportEmail}`}
                 className="contact-page-card contact-page-reveal group mt-5 flex min-h-[68px] items-center gap-4 rounded-2xl border border-[#e1e9d6] bg-white/85 px-4 py-3 shadow-[0_8px_22px_rgba(27,56,31,.045)] transition duration-300 hover:-translate-y-1 hover:border-[#b8d69b] hover:bg-[#f6faef] hover:shadow-[0_15px_30px_rgba(27,56,31,.09)]"
                 style={{ animationDelay: "80ms" }}
               >
@@ -63,7 +68,22 @@ export default function Contact() {
                 </span>
                 <span className="min-w-0">
                   <span className="block text-[.62rem] font-bold uppercase tracking-[.16em] text-[#789064]">Email our team</span>
-                  <span className="mt-0.5 block break-all text-sm font-semibold text-[#294632] sm:text-base">{siteConfig.email}</span>
+                  <span className="mt-0.5 block break-all text-sm font-semibold text-[#294632] sm:text-base">{supportEmail}</span>
+                </span>
+                <ArrowUpRight className="ml-auto shrink-0 text-[#72945a] transition duration-300 group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-[#3c8d20]" size={18} aria-hidden="true" />
+              </a>
+
+              <a
+                href={`tel:${supportPhoneHref}`}
+                className="contact-page-card contact-page-reveal group mt-3 flex min-h-[68px] items-center gap-4 rounded-2xl border border-[#e1e9d6] bg-white/85 px-4 py-3 shadow-[0_8px_22px_rgba(27,56,31,.045)] transition duration-300 hover:-translate-y-1 hover:border-[#b8d69b] hover:bg-[#f6faef] hover:shadow-[0_15px_30px_rgba(27,56,31,.09)]"
+                style={{ animationDelay: "115ms" }}
+              >
+                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#eaf4df] text-[#378328] transition duration-300 group-hover:rotate-[-5deg] group-hover:bg-[#4abd00] group-hover:text-white">
+                  <Phone size={19} aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[.62rem] font-bold uppercase tracking-[.16em] text-[#789064]">Call our team</span>
+                  <span className="mt-0.5 block break-all text-sm font-semibold text-[#294632] sm:text-base">{supportPhone}</span>
                 </span>
                 <ArrowUpRight className="ml-auto shrink-0 text-[#72945a] transition duration-300 group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-[#3c8d20]" size={18} aria-hidden="true" />
               </a>

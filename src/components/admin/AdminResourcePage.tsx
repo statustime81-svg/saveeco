@@ -310,6 +310,9 @@ export default function AdminResourcePage({ table, title, description, fields, o
       }
       await queryClient.invalidateQueries({ queryKey: ["products"] });
     }
+    if (table === "site_settings") {
+      await queryClient.invalidateQueries({ queryKey: ["site-settings"] });
+    }
     setNotice(editingId ? "Changes saved." : table === "products" ? "Product created." : formMode === "subcategory" ? "Subcategory added." : "Category added.");
     setFormOpen(false);
     setEditingId(null);

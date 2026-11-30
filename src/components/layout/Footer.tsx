@@ -9,6 +9,7 @@ import { siteConfig } from "../../lib/siteConfig";
 import logo from "../../assets/saveeco-logo.png";
 import clickkartLogo from "../../assets/clickkart-logo.webp";
 import { usePartnerActionGuard } from "../../hooks/usePartnerActionGuard";
+import { useSettings } from "../../hooks/useSettings";
 
 const headingFont = "var(--font-heading, 'Playfair Display', Georgia, serif)";
 const accentFont = "'Cormorant Garamond', Georgia, serif";
@@ -42,6 +43,10 @@ function FooterSocialIcon({ kind }: { kind: "facebook" | "x" | "youtube" }) {
 
 export default function Footer() {
   const { isBlocked: partnerActionsBlocked, handleClick: handlePartnerActionClick } = usePartnerActionGuard();
+  const { data: publicSettings } = useSettings<{ support_email?: string; support_phone?: string }>();
+  const supportEmail = publicSettings?.support_email?.trim() || siteConfig.email;
+  const supportPhone = publicSettings?.support_phone?.trim() || `${siteConfig.phonePrimary} / ${siteConfig.phoneSecondary}`;
+  const supportPhoneHref = supportPhone.replace(/[^\d+]/g, "");
 
   return (
     <footer
@@ -195,7 +200,7 @@ export default function Footer() {
             <li>
               <div className="saveeco-footer__contact-card flex min-h-[58px] items-center rounded-2xl border border-white/[.09] bg-white/[.045] px-4 py-3">
                 <span className="text-sm leading-5 text-[#e2ebde]">
-                  {siteConfig.phonePrimary} / {siteConfig.phoneSecondary}
+                  <a href={`tel:${supportPhoneHref}`} className="hover:text-[#b8e48c]">{supportPhone}</a>
                 </span>
               </div>
             </li>
@@ -203,13 +208,13 @@ export default function Footer() {
             <li>
               <a
                 className="saveeco-footer__contact-card group flex min-h-[58px] min-w-0 items-center gap-3 rounded-2xl border border-white/[.09] bg-white/[.045] p-3 transition duration-300 hover:-translate-y-0.5 hover:border-white/20 hover:bg-white/[.08]"
-                href={`mailto:${siteConfig.email}`}
+                href={`mailto:${supportEmail}`}
               >
                 <span className="saveeco-footer__contact-icon">
                   <Mail size={17} strokeWidth={2.1} aria-hidden="true" />
                 </span>
                 <span className="inline-flex min-h-8 min-w-0 items-center break-all text-sm leading-5 text-[#e2ebde]">
-                  {siteConfig.email}
+                  {supportEmail}
                 </span>
               </a>
             </li>
