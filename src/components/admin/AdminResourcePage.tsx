@@ -6,7 +6,9 @@ import {
   Eye,
   ChevronDown,
   FolderTree,
+  FileText,
   Layers3,
+  ExternalLink,
   Package,
   Pencil,
   Plus,
@@ -81,6 +83,13 @@ function dosagePart(value: unknown, part: "application" | "dose") {
     : "";
 }
 
+function friendlyAdminError(table: AdminTable, message: string) {
+  if (table === "legal_documents" && /legal_documents|schema cache|PGRST205/i.test(message)) {
+    return "Legal documents setup is pending. Run the legal documents SQL migration in Supabase, then refresh this page.";
+  }
+  return message;
+}
+
 export default function AdminResourcePage({ table, title, description, fields, orderBy = "created_at" }: Props) {
   const isCategories = table === "categories";
   const [rows, setRows] = useState<ResourceRow[]>([]);
@@ -113,7 +122,7 @@ export default function AdminResourcePage({ table, title, description, fields, o
     const db = client as unknown as { from: (tableName: AdminTable | "products") => any };
     const { data, error: loadError } = await db.from(table).select("*").order(orderBy, { ascending: orderBy === "sort_order" });
     if (loadError) {
-      setError(loadError.message);
+      setError(friendlyAdminError(table, loadError.message));
       setLoading(false);
       return;
     }
@@ -190,6 +199,7 @@ export default function AdminResourcePage({ table, title, description, fields, o
       else if (field.type === "text-array") nextForm[field.key] = Array.isArray(value) ? value.join("\n") : String(value ?? "");
       else if (field.type === "dosage-application" || field.type === "dosage-dose") nextForm[field.key] = dosagePart(value, field.type === "dosage-application" ? "application" : "dose");
       else if (field.type === "image-list") nextForm[field.key] = Array.isArray(value) ? value.filter((url): url is string => typeof url === "string") : [];
+      else if ((field.type === "image" || field.type === "document") && typeof value === "string" && /^URL_P\d+$/i.test(value)) nextForm[field.key] = "";
       else nextForm[field.key] = value ?? field.defaultValue ?? (field.type === "checkbox" ? false : "");
       if (field.type === "product-category" && value) {
         const selected = categoryOptions.find((category) => category.id === value);
@@ -270,7 +280,7 @@ export default function AdminResourcePage({ table, title, description, fields, o
       ? await db.from(table).update(payload).eq("id", editingId).select("id").single()
       : await db.from(table).insert(payload).select("id").single();
     if (result.error) {
-      setError(result.error.message);
+      setError(friendlyAdminError(table, result.error.message));
       setSaving(false);
       return;
     }
@@ -317,7 +327,7 @@ export default function AdminResourcePage({ table, title, description, fields, o
     const db = client as unknown as { from: (tableName: AdminTable) => any };
     const { error: deleteError } = await db.from(table).delete().eq("id", id);
     if (deleteError) {
-      setError(deleteError.message);
+      setError(friendlyAdminError(table, deleteError.message));
       return;
     }
     setNotice("Item deleted.");
@@ -357,7 +367,7 @@ export default function AdminResourcePage({ table, title, description, fields, o
         )}
       </header>
 
-      {error && !formOpen && <p role="alert" className="mt-5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
+      {error && !formOpen && <p role="alert" className={`mt-5 rounded-2xl border px-4 py-3 text-sm ${table === "legal_documents" ? "border-amber-200 bg-amber-50 text-amber-800" : "border-red-200 bg-red-50 text-red-700"}`}>{error}</p>}
       {notice && <p className="mt-5 rounded-2xl border border-[#d8e9ca] bg-[#f0f7e9] px-4 py-3 text-sm text-[#285c2d]">{notice}</p>}
 
       {isCategories && (
@@ -423,7 +433,72 @@ export default function AdminResourcePage({ table, title, description, fields, o
             <div className="p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><h3 className="truncate font-heading text-base font-semibold text-[#153b25]">{String(row.name_en ?? "Unnamed product")}</h3><p className="mt-1 truncate text-xs text-[#758274]">/{String(row.slug ?? "")}</p></div><Eye size={17} className="mt-1 shrink-0 text-[#6b8a62]"/></div><p className="mt-2 line-clamp-2 min-h-8 text-[11px] leading-4 text-[#687768]">{String(row.description_en ?? "No description added yet.")}</p><div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-full bg-[#f3f7ed] px-2.5 py-1 text-[10px] font-semibold text-[#58734c]">{productCategoryName(row.category_id)}</span><span className="rounded-full bg-[#f6f5ef] px-2.5 py-1 text-[10px] font-semibold text-[#77745f]">{row.show_price === true ? "Online price on" : "Enquiry only"}</span></div><div className="mt-3 flex items-center justify-between border-t border-[#edf0e8] pt-2.5"><span className="text-xs font-bold text-[#34772d]">Click card to view / edit</span><div className="flex gap-2"><button type="button" onClick={(event) => { event.stopPropagation(); window.location.href = `/admin/products/${row.id}/variants`; }} className="rounded-lg border border-[#dce8d2] px-2.5 py-1.5 text-[10px] font-semibold text-[#34772d] hover:bg-[#f2f8eb]">Manage packs</button><button type="button" onClick={(event) => { event.stopPropagation(); void handleDelete(row.id); }} aria-label={`Delete ${String(row.name_en ?? "product")}`} className="grid size-8 place-items-center rounded-lg border border-red-100 text-red-600 hover:bg-red-50"><Trash2 size={14}/></button></div></div></div>
           </article>;
         })}{!loading && visibleRows.length === 0 && <p className="col-span-full px-4 py-12 text-center text-sm text-[#829080]">{searchTerm ? `No ${title.toLocaleLowerCase()} match “${searchTerm}”.` : `No ${title.toLocaleLowerCase()} added yet.`}</p>}</div>}
-        {table !== "products" && <div className="overflow-x-auto"><table className={`w-full text-left text-sm ${isCategories ? "min-w-[850px]" : "min-w-[700px]"}`}><thead className="bg-[#f6f8f1] text-[11px] font-extrabold uppercase tracking-[.1em] text-[#73836d]"><tr>{isCategories ? <><th className="px-4 py-3.5 sm:px-5">Category name</th><th className="px-4 py-3.5 sm:px-5">URL slug</th><th className="px-4 py-3.5 sm:px-5">Type / parent</th><th className="px-4 py-3.5 sm:px-5">Products</th><th className="px-4 py-3.5 sm:px-5">Status</th></> : fields.slice(0, 4).map((field) => <th key={field.key} className="px-4 py-3.5 sm:px-5">{field.label}</th>)}<th className="px-4 py-3.5 sm:px-5">Actions</th></tr></thead><tbody>
+        {table === "legal_documents" ? (
+          <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-3">
+            {visibleRows.map((row, index) => {
+              const titleText = String(row.title_en || "Untitled document");
+              const descriptionText = String(row.description_en || "No description added.");
+              const documentUrl = typeof row.document_url === "string" && row.document_url.startsWith("http") ? row.document_url : "";
+              const fileKind = documentUrl ? (documentUrl.split("?")[0].split(".").pop()?.toUpperCase() || "FILE") : "FILE NEEDED";
+              return (
+                <article key={row.id} style={{ animationDelay: `${Math.min(index * 35, 280)}ms` }} className="group relative animate-[fadeInUp_.35s_ease_both] overflow-hidden rounded-2xl border border-[#e2e9dc] bg-white shadow-[0_8px_22px_rgba(25,60,35,.045)] transition duration-200 hover:-translate-y-1 hover:border-[#b8d39a] hover:shadow-[0_16px_36px_rgba(25,60,35,.11)]">
+                  <button type="button" onClick={() => openEditForm(row)} aria-label={`Edit ${titleText}`} className="block w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[#4abd00]">
+                    <div className="relative flex h-36 items-center gap-4 border-b border-[#edf0e9] bg-[linear-gradient(135deg,#f4f8ed,#fbfaf4)] px-5 py-4">
+                      <span className="grid size-14 shrink-0 place-items-center rounded-2xl border border-[#e0e9d9] bg-white text-[#4a7e3e] shadow-sm"><FileText size={25} /></span>
+                      <div className="min-w-0 pr-10"><span className="inline-flex rounded-full bg-white px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[.08em] text-[#66815d] shadow-sm">{fileKind}</span><p className="mt-2 truncate text-xs text-[#83907e]">{documentUrl ? "File is linked" : "Upload or link the document"}</p></div>
+                      <span className="absolute right-4 top-4 grid size-9 place-items-center rounded-full border border-white bg-white/95 text-[#426447] shadow-sm transition group-hover:bg-[#eaf4e1]"><Pencil size={15} /></span>
+                      <span className={`absolute bottom-4 right-4 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold ${row.is_active === false ? "bg-[#f4eee8] text-[#90765f]" : "bg-[#edf7e7] text-[#39753a]"}`}><span className={`size-1.5 rounded-full ${row.is_active === false ? "bg-[#b89e87]" : "bg-[#58a849]"}`} />{row.is_active === false ? "Hidden" : "Visible"}</span>
+                    </div>
+                    <div className="min-h-[154px] space-y-3 p-4">
+                      <div className="min-h-[3.25rem]"><h3 className="line-clamp-2 font-heading text-lg font-semibold leading-snug text-[#153b25]">{titleText}</h3></div>
+                      <p className="line-clamp-2 min-h-10 text-sm leading-5 text-[#6c7c69]">{descriptionText}</p>
+                      <div className="flex items-center justify-between border-t border-[#edf0e9] pt-3"><span className="text-xs text-[#879382]">Display order <strong className="ml-1 text-[#536653]">{displayValue(row.sort_order)}</strong></span><span className="flex items-center gap-1.5 text-xs font-bold text-[#4a7e3e]"><Pencil size={13} /> Click card to edit</span></div>
+                    </div>
+                  </button>
+                  <div className="flex items-center justify-between border-t border-[#f0f2ed] px-4 py-3">
+                    {documentUrl ? <a href={documentUrl} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#e2e9de] px-3 text-xs font-semibold text-[#426447] transition hover:bg-[#f3f8ed]">Open document <ExternalLink size={13} /></a> : <span className="text-xs text-[#9a8274]">Document URL/file missing</span>}
+                    <button type="button" onClick={() => void handleDelete(row.id)} aria-label={`Delete ${titleText}`} title="Delete document" className="grid size-9 place-items-center rounded-xl border border-red-100 bg-white text-red-600 transition hover:border-red-200 hover:bg-red-50"><Trash2 size={15} /></button>
+                  </div>
+                </article>
+              );
+            })}
+            {!loading && visibleRows.length === 0 && <div className="rounded-2xl border border-dashed border-[#d9e4d1] bg-[#fbfcf8] px-5 py-12 text-center sm:col-span-2 xl:col-span-3"><p className="font-heading text-lg font-semibold text-[#31563a]">{searchTerm ? "No legal documents match your search" : "No legal documents added yet"}</p><p className="mt-1 text-sm text-[#829080]">Use “Add new” to upload a document. Click any document card later to edit it.</p></div>}
+          </div>
+        ) : table === "certificates" ? (
+          <div className="grid gap-4 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-3">
+            {visibleRows.map((row, index) => {
+              const imageUrl = typeof row.image_url === "string" && row.image_url.startsWith("http") ? row.image_url : "";
+              const titleText = String(row.title_en || "Untitled certificate");
+              const issuerText = String(row.issuer || "Issuer not added");
+              const numberText = String(row.certificate_number || "Not provided");
+              return (
+                <article key={row.id} style={{ animationDelay: `${Math.min(index * 35, 280)}ms` }} className="group relative animate-[fadeInUp_.35s_ease_both] overflow-hidden rounded-2xl border border-[#e2e9dc] bg-white shadow-[0_8px_22px_rgba(25,60,35,.045)] transition duration-200 hover:-translate-y-1 hover:border-[#b8d39a] hover:shadow-[0_16px_36px_rgba(25,60,35,.11)]">
+                  <button type="button" onClick={() => openEditForm(row)} aria-label={`Edit ${titleText}`} className="block w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[#4abd00]">
+                    <div className="relative flex h-44 items-center justify-center overflow-hidden border-b border-[#edf0e9] bg-[linear-gradient(135deg,#f5f8ee,#fbfaf3)] p-3">
+                      {imageUrl ? (
+                        <img src={imageUrl} alt={titleText} loading="lazy" onError={(event) => { event.currentTarget.style.display = "none"; }} className="h-full w-full rounded-lg object-contain" />
+                      ) : (
+                        <div className="flex flex-col items-center gap-2 text-[#829477]"><span className="grid size-12 place-items-center rounded-2xl border border-[#e0e9d9] bg-white text-[#568044] shadow-sm"><Eye size={21} /></span><span className="text-xs font-semibold">Certificate preview</span></div>
+                      )}
+                      <span className={`absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold ${row.is_active === false ? "bg-[#f4eee8] text-[#90765f]" : "bg-[#edf7e7] text-[#39753a]"}`}><span className={`size-1.5 rounded-full ${row.is_active === false ? "bg-[#b89e87]" : "bg-[#58a849]"}`} />{row.is_active === false ? "Hidden" : "Visible on website"}</span>
+                      <span className="absolute right-3 top-3 grid size-9 place-items-center rounded-full border border-white/80 bg-white/95 text-[#426447] shadow-sm transition group-hover:bg-[#eaf4e1]"><Pencil size={15} /></span>
+                    </div>
+                    <div className="space-y-3 p-4">
+                      <div className="min-h-[3.25rem] pr-1"><h3 className="line-clamp-2 font-heading text-lg font-semibold leading-snug text-[#153b25]">{titleText}</h3></div>
+                      <div className="grid gap-2 border-t border-[#edf0e9] pt-3 text-xs">
+                        <div><p className="font-bold uppercase tracking-[.09em] text-[#91a08a]">Issuer</p><p className="mt-0.5 truncate text-sm text-[#536653]">{issuerText}</p></div>
+                        <div><p className="font-bold uppercase tracking-[.09em] text-[#91a08a]">Certificate number</p><p className="mt-0.5 truncate text-sm text-[#536653]">{numberText}</p></div>
+                      </div>
+                      <p className="flex items-center gap-1.5 pt-0.5 text-xs font-bold text-[#4a7e3e]"><Pencil size={13} /> Click card to view or edit</p>
+                    </div>
+                  </button>
+                  <button type="button" onClick={() => void handleDelete(row.id)} aria-label={`Delete ${titleText}`} title="Delete certificate" className="absolute bottom-4 right-4 z-10 grid size-9 place-items-center rounded-xl border border-red-100 bg-white text-red-600 transition hover:border-red-200 hover:bg-red-50"><Trash2 size={15} /></button>
+                </article>
+              );
+            })}
+            {!loading && visibleRows.length === 0 && <div className="rounded-2xl border border-dashed border-[#d9e4d1] bg-[#fbfcf8] px-5 py-12 text-center sm:col-span-2 xl:col-span-3"><p className="font-heading text-lg font-semibold text-[#31563a]">{searchTerm ? "No certificates match your search" : "No certificates added yet"}</p><p className="mt-1 text-sm text-[#829080]">Use “Add new” to upload a certificate. Click any certificate card later to edit it.</p></div>}
+          </div>
+        ) : table !== "products" && <div className="overflow-x-auto"><table className={`w-full text-left text-sm ${isCategories ? "min-w-[850px]" : "min-w-[700px]"}`}><thead className="bg-[#f6f8f1] text-[11px] font-extrabold uppercase tracking-[.1em] text-[#73836d]"><tr>{isCategories ? <><th className="px-4 py-3.5 sm:px-5">Category name</th><th className="px-4 py-3.5 sm:px-5">URL slug</th><th className="px-4 py-3.5 sm:px-5">Type / parent</th><th className="px-4 py-3.5 sm:px-5">Products</th><th className="px-4 py-3.5 sm:px-5">Status</th></> : fields.slice(0, 4).map((field) => <th key={field.key} className="px-4 py-3.5 sm:px-5">{field.label}</th>)}<th className="px-4 py-3.5 sm:px-5">Actions</th></tr></thead><tbody>
           {visibleRows.map((row, index) => isCategories ? <tr key={row.id} style={{ animationDelay: `${Math.min(index * 35, 280)}ms` }} className="animate-[fadeInUp_.35s_ease_both] border-t border-[#edf0e9] transition-colors hover:bg-[#fbfcf8]"><td className="px-4 py-3.5 sm:px-5"><div className="flex items-center gap-3"><span className={`grid size-9 shrink-0 place-items-center rounded-xl ${row.parent_id ? "bg-[#f3f6eb] text-[#789146]" : "bg-[#eaf3e2] text-[#38763a]"}`}>{row.parent_id ? <Layers3 size={16} /> : <FolderTree size={16} />}</span><div><p className="font-semibold text-[#334b37]">{String(row.name_en || "Unnamed category")}</p><p className="text-xs text-[#98a195]">{row.parent_id ? "Subcategory" : "Main category"}</p></div></div></td><td className="px-4 py-3.5 text-[#687968] sm:px-5">{displayValue(row.slug)}</td><td className="px-4 py-3.5 sm:px-5">{row.parent_id ? <span className="inline-flex items-center rounded-full bg-[#f7f5ec] px-2.5 py-1 text-xs font-medium text-[#746b4b]">↳ {parentName(row.parent_id)}</span> : <span className="inline-flex items-center rounded-full bg-[#eff6e9] px-2.5 py-1 text-xs font-semibold text-[#477541]">Main category</span>}</td><td className="px-4 py-3.5 sm:px-5"><span className="inline-flex min-w-8 items-center justify-center rounded-full bg-[#f4f7f0] px-2.5 py-1 text-xs font-bold text-[#526951]">{categoryCountFor(row as CategoryRow)}</span></td><td className="px-4 py-3.5 sm:px-5"><span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${row.is_active === false ? "text-[#9a8274]" : "text-[#4d8545]"}`}><span className={`size-1.5 rounded-full ${row.is_active === false ? "bg-[#c1a89a]" : "bg-[#63b64a]"}`} />{row.is_active === false ? "Hidden" : "Visible"}</span></td><td className="px-4 py-3.5 sm:px-5"><div className="flex items-center gap-1.5"><button type="button" onClick={() => openNewForm("subcategory", row.parent_id ? String(row.parent_id) : row.id)} title="Add a subcategory under this category" aria-label={`Add subcategory under ${String(row.name_en || "category")}`} className="grid size-9 place-items-center rounded-xl border border-[#e2e9de] text-[#6f8c55] transition hover:-translate-y-0.5 hover:border-[#9fc778] hover:bg-[#f2f8eb]"><Plus size={15} /></button><button type="button" onClick={() => openEditForm(row)} aria-label="Edit item" className="grid size-9 place-items-center rounded-xl border border-[#e2e9de] text-[#426447] transition hover:-translate-y-0.5 hover:border-[#9fc778] hover:bg-[#f2f8eb]"><Pencil size={15} /></button><button type="button" onClick={() => void handleDelete(row.id)} aria-label="Delete item" className="grid size-9 place-items-center rounded-xl border border-red-100 text-red-600 transition hover:-translate-y-0.5 hover:bg-red-50"><Trash2 size={15} /></button></div></td></tr> : <tr key={row.id} className="border-t border-[#edf0e9] transition-colors hover:bg-[#fbfcf8]">{fields.slice(0, 4).map((field) => <td key={field.key} className="max-w-xs truncate px-4 py-4 text-[#435644] sm:px-5">{displayValue(row[field.key])}</td>)}<td className="px-4 py-3.5 sm:px-5"><div className="flex gap-2"><button type="button" onClick={() => openEditForm(row)} aria-label="Edit item" className="grid size-9 place-items-center rounded-xl border border-[#e2e9de] text-[#426447] transition hover:-translate-y-0.5 hover:border-[#9fc778] hover:bg-[#f2f8eb]"><Pencil size={15} /></button><button type="button" onClick={() => void handleDelete(row.id)} aria-label="Delete item" className="grid size-9 place-items-center rounded-xl border border-red-100 text-red-600 transition hover:-translate-y-0.5 hover:bg-red-50"><Trash2 size={15} /></button></div></td></tr>)}
           {!loading && visibleRows.length === 0 && <tr><td colSpan={isCategories ? 6 : Math.min(fields.length, 4) + 1} className="px-5 py-12 text-center text-sm text-[#829080]">{searchTerm ? `No ${title.toLocaleLowerCase()} match “${searchTerm}”.` : isCategories && categoryFilter === "with-products" ? "No categories with assigned products were found." : `No ${title.toLocaleLowerCase()} added yet.`}</td></tr>}
         </tbody></table></div>}{loading && <p className="px-5 py-5 text-sm text-[#829080]">Loading…</p>}
