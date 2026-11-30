@@ -30,16 +30,23 @@ async function fetchProducts(): Promise<Product[]> {
 
   // Fetch the two tables independently. This avoids PostgREST FK-join errors
   // when the database has a differently named category constraint.
-  const [productResult, categoryResult] = await Promise.all([
+  const [productResult, categoryResult, variantResult] = await Promise.all([
     supabase.from("products").select("*").eq("is_active", true),
     supabase.from("categories").select("id, slug, name_en, parent_id"),
+    supabase.from("product_variants").select("id,product_id,pack_size,sku,price,stock_qty,reserved_qty,is_active").eq("is_active", true),
   ]);
 
   if (productResult.error) throw productResult.error;
   if (categoryResult.error) throw categoryResult.error;
+  if (variantResult.error) throw variantResult.error;
 
   const categories = (categoryResult.data ?? []) as CategoryRecord[];
   const categoriesById = new Map(categories.map((category) => [category.id, category]));
+  const variantsByProduct = new Map<string, Product["variants"]>();
+  for (const row of variantResult.data ?? []) {
+    const variant = { ...row, available_stock: Math.max(0, Number(row.stock_qty) - Number(row.reserved_qty)) };
+    variantsByProduct.set(row.product_id, [...(variantsByProduct.get(row.product_id) ?? []), variant]);
+  }
 
   return (productResult.data ?? [])
     .map((row: any) => {
@@ -62,6 +69,7 @@ async function fetchProducts(): Promise<Product[]> {
         dosage: asDosageArray(row.dosage),
         pack_sizes: asStringArray(row.pack_sizes),
         images: asStringArray(row.images),
+        variants: variantsByProduct.get(row.id) ?? [],
         category: category
           ? {
               slug: category.slug,
@@ -80,5 +88,7 @@ export function useProducts() {
   return useQuery({
     queryKey: ["products"],
     queryFn: fetchProducts,
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
   });
 }

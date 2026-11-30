@@ -32,14 +32,7 @@ const fields: AdminField[] = [
     type: "dosage-dose",
     placeholder: "10 kg per acre",
   },
-  {
-    key: "pack_sizes",
-    label: "Pack sizes",
-    type: "text-array",
-    placeholder: "One pack size per line",
-  },
   { key: "images", label: "Product photos", type: "image-list" },
-  { key: "price", label: "Price", type: "number" },
   { key: "show_price", label: "Show price", type: "checkbox", defaultValue: false },
   { key: "is_upcoming", label: "Upcoming product", type: "checkbox", defaultValue: false },
   { key: "is_featured", label: "Featured product", type: "checkbox", defaultValue: false },
@@ -53,7 +46,7 @@ export default function AdminProducts() {
     <AdminResourcePage
       table="products"
       title="Products"
-      description="Add product details and choose photos directly from your computer."
+      description="Manage product details, visibility and photos. Set pack-wise prices and stock from Manage packs."
       fields={fields}
     />
   );

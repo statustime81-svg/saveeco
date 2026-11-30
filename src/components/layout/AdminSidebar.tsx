@@ -9,6 +9,9 @@ import {
   LayoutDashboard,
   MessageSquare,
   PanelsTopLeft,
+  PackageCheck,
+  ShoppingBag,
+  Settings2,
   Settings,
   Sprout,
   Users,
@@ -20,6 +23,9 @@ const links = [
   { to: "/admin/partners", label: "Partner leads", icon: Users },
   { to: "/admin/categories", label: "Categories", icon: FolderTree },
   { to: "/admin/products", label: "Products", icon: Boxes },
+  { to: "/admin/inventory", label: "Inventory", icon: PackageCheck },
+  { to: "/admin/orders", label: "Orders", icon: ShoppingBag },
+  { to: "/admin/commerce", label: "Delivery & offers", icon: Settings2 },
   { to: "/admin/gallery", label: "Gallery", icon: Image },
   { to: "/admin/banners", label: "Banners", icon: PanelsTopLeft },
   { to: "/admin/team", label: "Team", icon: Users },
@@ -56,7 +62,7 @@ export default function AdminSidebar() {
             aria-label={label}
             className={({ isActive }) =>
               `saveeco-admin-link group relative flex min-h-10 shrink-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all duration-200 lg:size-12 lg:min-h-12 lg:justify-center lg:gap-0 lg:px-0 lg:py-0 ${
-                index === 5 ? "lg:mt-3" : ""
+                index === 6 ? "lg:mt-3" : ""
               } ${
                 isActive
                   ? "bg-[#4abd00] font-semibold text-[#143b24] shadow-[0_8px_18px_rgba(74,189,0,.2)]"

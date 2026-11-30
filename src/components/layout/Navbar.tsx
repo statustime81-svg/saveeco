@@ -10,6 +10,8 @@ import {
   PawPrint,
   Sprout,
   Sparkles,
+  ShoppingCart,
+  ClipboardList,
   X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -17,6 +19,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import saveEcoLogo from "../../assets/saveeco-navbar-logo.png";
 import { useCategories } from "../../hooks/useCategories";
+import { useCart } from "../cart/CartContext";
 
 const memberLoginUrl = "https://app.saveeco.in/login";
 const joinNowUrl = "https://app.saveeco.in/join_now/";
@@ -69,6 +72,7 @@ export default function Navbar() {
 
   const { t } = useTranslation();
   const location = useLocation();
+  const { count: cartCount } = useCart();
 
   const scrollToHomeTop = () => {
     if (location.pathname === "/") {
@@ -347,6 +351,8 @@ export default function Navbar() {
         </nav>
 
         <div className="hidden shrink-0 items-center gap-2 xl:flex">
+          <Link to="/orders" aria-label="Track orders" title="Orders" className="grid size-10 place-items-center rounded-full border border-[#dce8d2] bg-white text-[#315e34] transition hover:-translate-y-0.5 hover:bg-[#f2f8eb]"><ClipboardList size={18}/></Link>
+          <Link to="/cart" aria-label={`Shopping cart, ${cartCount} items`} title="Cart" className="relative grid size-10 place-items-center rounded-full border border-[#dce8d2] bg-white text-[#315e34] transition hover:-translate-y-0.5 hover:bg-[#f2f8eb]"><ShoppingCart size={18}/>{cartCount>0&&<span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-[#4abd00] px-1 text-[10px] font-bold text-[#173b25]">{cartCount}</span>}</Link>
           <a
             href={memberLoginUrl}
             className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#26733a] bg-white px-5 text-sm font-semibold text-[#185d2d] transition hover:bg-[#f1f7ef]"
@@ -569,6 +575,8 @@ export default function Navbar() {
           </nav>
 
           <div className="mx-auto mt-4 flex max-w-[1440px] flex-wrap gap-2">
+            <Link to="/orders" onClick={() => setMenuOpen(false)} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full border border-[#dce8d2] px-4 text-sm font-semibold text-[#185d2d]"><ClipboardList size={16}/> Orders</Link>
+            <Link to="/cart" onClick={() => setMenuOpen(false)} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full border border-[#dce8d2] px-4 text-sm font-semibold text-[#185d2d]"><ShoppingCart size={16}/> Cart{cartCount>0&&` (${cartCount})`}</Link>
             <a
               href={memberLoginUrl}
               className="inline-flex min-h-11 flex-1 items-center justify-center rounded-full border border-[#26733a] px-4 text-sm font-semibold text-[#185d2d]"

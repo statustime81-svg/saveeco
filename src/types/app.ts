@@ -33,4 +33,17 @@ export type Product = {
   is_featured: boolean;
   is_active: boolean;
   category?: CategoryReference | null;
+  variants?: ProductVariant[];
+};
+
+export type ProductVariant = {
+  id: string;
+  product_id: string;
+  pack_size: string;
+  sku?: string | null;
+  price: number;
+  stock_qty: number;
+  reserved_qty: number;
+  available_stock: number;
+  is_active: boolean;
 };

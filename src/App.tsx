@@ -5,6 +5,7 @@ import Home from "./pages/Home";
 import ProtectedRoute from "./routes/ProtectedRoute";
 import { queryClient } from "./lib/queryClient";
 import InitialLoadingScreen from "./components/ui/InitialLoadingScreen";
+import { CartProvider } from "./components/cart/CartContext";
 
 
 
@@ -38,6 +39,13 @@ const AdminSiteSettings = lazy(() => import("./pages/admin/SiteSettings"));
 const AdminEnquiryLeads = lazy(() => import("./pages/admin/EnquiryLeads"));
 const AdminPartnerLeads = lazy(() => import("./pages/admin/PartnerLeads"));
 const AdminLayout = lazy(() => import("./components/layout/AdminLayout"));
+const CartPage = lazy(() => import("./pages/Cart"));
+const OrdersPage = lazy(() => import("./pages/Orders"));
+const TrackOrderPage = lazy(() => import("./pages/TrackOrder"));
+const AdminOrders = lazy(() => import("./pages/admin/Orders"));
+const AdminCommerce = lazy(() => import("./pages/admin/Commerce"));
+const AdminProductVariants = lazy(() => import("./pages/admin/ProductVariants"));
+const AdminInventory = lazy(() => import("./pages/admin/Inventory"));
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -53,6 +61,7 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
+       <CartProvider>
         <a
           href="#main-content"
           className="fixed left-4 top-3 z-[100] -translate-y-20 rounded-lg bg-white px-4 py-3 text-sm font-bold text-[#173b25] shadow-lg transition-transform focus:translate-y-0"
@@ -75,6 +84,9 @@ export default function App() {
             <Route path="/products" element={<Products />} />
             <Route path="/products/:category" element={<ProductCategory />} />
             <Route path="/products/:category/:slug" element={<ProductDetail />} />
+            <Route path="/cart" element={<CartPage />} />
+            <Route path="/orders" element={<OrdersPage />} />
+            <Route path="/track/:orderNumber" element={<TrackOrderPage />} />
 
             <Route path="/join" element={<Join />} />
             <Route path="/contact" element={<Contact />} />
@@ -88,6 +100,10 @@ export default function App() {
               <Route path="banners" element={<AdminBanners />} />
               <Route path="categories" element={<AdminCategories />} />
               <Route path="products" element={<AdminProducts />} />
+              <Route path="products/:productId/variants" element={<AdminProductVariants />} />
+              <Route path="inventory" element={<AdminInventory />} />
+              <Route path="orders" element={<AdminOrders />} />
+              <Route path="commerce" element={<AdminCommerce />} />
               <Route path="gallery" element={<AdminGallery />} />
               <Route path="team" element={<AdminTeam />} />
               <Route path="testimonials" element={<AdminTestimonials />} />
@@ -102,6 +118,7 @@ export default function App() {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
+       </CartProvider>
       </BrowserRouter>
     </QueryClientProvider>
   );

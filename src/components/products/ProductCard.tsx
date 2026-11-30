@@ -1,6 +1,7 @@
 import { ArrowUpRight, Leaf } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Product } from "../../types/app";
+import { PUBLIC_MINIMUM_STOCK } from "../../lib/inventory";
 
 type ProductCardProps = {
   product: Product;
@@ -14,6 +15,18 @@ export default function ProductCard({
   const isCompact = variant === "compact";
   const imageUrl = product.images?.[0];
   const categorySlug = product.category?.slug;
+  const purchasable = product.show_price && !product.is_upcoming
+    ? (product.variants ?? []).filter((item) => item.is_active && item.available_stock > PUBLIC_MINIMUM_STOCK)
+    : [];
+  const activeVariants = (product.variants ?? []).filter((item) => item.is_active);
+  const legacyPrice = product.show_price && !product.is_upcoming && activeVariants.length === 0 && product.price != null && Number.isFinite(Number(product.price))
+    ? Number(product.price)
+    : null;
+  const startingPrice = purchasable.length
+    ? Math.min(...purchasable.map((item) => Number(item.price)))
+    : legacyPrice;
+  const priceOnRequest = product.show_price && !product.is_upcoming && startingPrice === null && activeVariants.length === 0;
+  const outOfStock = product.show_price && !product.is_upcoming && (product.variants?.length ?? 0) > 0 && purchasable.length === 0;
 
   // The detail route only needs the product slug; use a fallback route when a
   // product has no category assigned so the card never points back to the list.
@@ -54,6 +67,12 @@ export default function ProductCard({
               size={isCompact ? 30 : 42}
               aria-hidden="true"
             />
+          )}
+
+          {outOfStock && (
+            <span className="absolute right-3 top-3 rounded-full border border-red-100 bg-white/95 px-2.5 py-1 text-[.58rem] font-bold uppercase tracking-[.08em] text-red-700 shadow-sm sm:right-4 sm:top-4 sm:px-3 sm:text-[.62rem]">
+              Out of stock
+            </span>
           )}
 
           {product.is_upcoming && (
@@ -120,8 +139,19 @@ export default function ProductCard({
                   : "mt-2 text-[10px] leading-4 sm:mt-3 sm:text-xs sm:leading-5")
               }
             >
-              Pack sizes: {product.pack_sizes.join(", ")}
+              Pack sizes: {(product.variants?.filter((item) => item.is_active).map((item) => item.pack_size) ?? product.pack_sizes).join(", ")}
             </p>
+          )}
+
+          {startingPrice !== null && (
+            <p className="mt-2 text-xs font-bold text-[#26712e] sm:text-sm">
+              {purchasable.length
+                ? `From ${new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(startingPrice)}`
+                : `Price ${new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(startingPrice)}`}
+            </p>
+          )}
+          {priceOnRequest && (
+            <p className="mt-2 text-xs font-semibold text-[#71806f] sm:text-sm">Price on request</p>
           )}
 
           <div
@@ -138,7 +168,9 @@ export default function ProductCard({
             >
               {product.is_upcoming
                 ? "View product details"
-                : "View details & enquire"}
+                : outOfStock ? "Out of stock · View details"
+                : purchasable.length > 0 ? "Choose pack & add to cart"
+                : startingPrice !== null ? "View price & enquire" : "View details & enquire"}
             </span>
             <span
               className={

@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   Boxes,
+  Eye,
   ChevronDown,
   FolderTree,
   Layers3,
@@ -38,6 +40,7 @@ export type AdminField = {
 };
 
 type ResourceRow = { id: string; [key: string]: unknown };
+type ProductPackDraft = { id?: string; pack_size: string; sku: string; price: string; stock_qty: string; reserved_qty: number; is_active: boolean };
 type Props = {
   table: AdminTable;
   title: string;
@@ -84,6 +87,10 @@ export default function AdminResourcePage({ table, title, description, fields, o
   const [productCounts, setProductCounts] = useState<Record<string, number>>({});
   const [categoryOptions, setCategoryOptions] = useState<CategoryRow[]>([]);
   const [form, setForm] = useState<Record<string, unknown>>(() => initialForm(fields));
+  const [productPacks, setProductPacks] = useState<ProductPackDraft[]>([]);
+  const [originalPackIds, setOriginalPackIds] = useState<string[]>([]);
+  const [packsLoading, setPacksLoading] = useState(false);
+  const queryClient = useQueryClient();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -159,6 +166,9 @@ export default function AdminResourcePage({ table, title, description, fields, o
     const parentField = fields.find((field) => field.key === "parent_id");
     if (parentField) nextForm.parent_id = parentId;
     setEditingId(null);
+    setProductPacks([]);
+    setOriginalPackIds([]);
+    setPacksLoading(false);
     setFormMode(mode);
     setForm(nextForm);
     setNotice("");
@@ -166,7 +176,7 @@ export default function AdminResourcePage({ table, title, description, fields, o
     setFormOpen(true);
   }
 
-  function openEditForm(row: ResourceRow) {
+  async function openEditForm(row: ResourceRow) {
     const nextForm: Record<string, unknown> = {};
     fields.forEach((field) => {
       const value = field.type === "dosage-application" || field.type === "dosage-dose" ? row.dosage : row[field.key];
@@ -187,11 +197,24 @@ export default function AdminResourcePage({ table, title, description, fields, o
       }
     });
     setEditingId(row.id);
+    setProductPacks([]);
+    setOriginalPackIds([]);
     setFormMode(row.parent_id ? "subcategory" : "category");
     setForm(nextForm);
     setNotice("");
     setError("");
     setFormOpen(true);
+    if (table === "products" && supabase) {
+      setPacksLoading(true);
+      const { data, error: packsError } = await (supabase as any).from("product_variants").select("id,pack_size,sku,price,stock_qty,reserved_qty,is_active").eq("product_id", row.id).order("created_at", { ascending: true });
+      if (packsError) setError(packsError.message);
+      else {
+        const loaded = (data ?? []) as ProductPackDraft[];
+        setProductPacks(loaded.map((pack) => ({ ...pack, price: String(pack.price), stock_qty: String(pack.stock_qty), sku: pack.sku ?? "" })));
+        setOriginalPackIds(loaded.map((pack) => pack.id).filter((id): id is string => Boolean(id)));
+      }
+      setPacksLoading(false);
+    }
   }
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -232,14 +255,52 @@ export default function AdminResourcePage({ table, title, description, fields, o
       setSaving(false);
       return;
     }
+    if (table === "products") {
+      const packNames = productPacks.map((pack) => pack.pack_size.trim().toLowerCase());
+      const hasDuplicatePack = new Set(packNames).size !== packNames.length;
+      const invalidPack = productPacks.some((pack) => !pack.pack_size.trim() || !Number.isFinite(Number(pack.price)) || Number(pack.price) <= 0 || !Number.isInteger(Number(pack.stock_qty)) || Number(pack.stock_qty) < Number(pack.reserved_qty ?? 0));
+      if (hasDuplicatePack || invalidPack) {
+        setError(hasDuplicatePack ? "Pack sizes must be unique for this product." : "Each pack needs a name, a positive price, and a whole stock quantity not below its reserved quantity.");
+        setSaving(false);
+        return;
+      }
+    }
     const db = client as unknown as { from: (tableName: AdminTable) => any };
-    const result = editingId ? await db.from(table).update(payload).eq("id", editingId) : await db.from(table).insert(payload);
+    const result = editingId
+      ? await db.from(table).update(payload).eq("id", editingId).select("id").single()
+      : await db.from(table).insert(payload).select("id").single();
     if (result.error) {
       setError(result.error.message);
       setSaving(false);
       return;
     }
-    setNotice(editingId ? "Changes saved." : formMode === "subcategory" ? "Subcategory added." : "Category added.");
+    if (table === "products") {
+      const productId = editingId ?? String(result.data?.id ?? "");
+      setEditingId(productId);
+      const variantsDb = client as unknown as { from: (tableName: "product_variants") => any };
+      const activeIds = productPacks.map((pack) => pack.id).filter((id): id is string => Boolean(id));
+      const variantPayload = (pack: ProductPackDraft) => ({
+        product_id: productId, pack_size: pack.pack_size.trim(), sku: pack.sku.trim() || null,
+        price: Number(pack.price), stock_qty: Number(pack.stock_qty), is_active: Boolean(pack.is_active),
+      });
+      const existingVariants = productPacks.filter((pack): pack is ProductPackDraft & { id: string } => Boolean(pack.id)).map((pack) => ({ id: pack.id, ...variantPayload(pack) }));
+      const newVariants = productPacks.filter((pack) => !pack.id).map(variantPayload);
+      if (existingVariants.length) {
+        const { error: variantError } = await variantsDb.from("product_variants").upsert(existingVariants, { onConflict: "id" });
+        if (variantError) { setError(variantError.message); setSaving(false); return; }
+      }
+      if (newVariants.length) {
+        const { error: insertError } = await variantsDb.from("product_variants").insert(newVariants);
+        if (insertError) { setError(insertError.message); setSaving(false); return; }
+      }
+      const removedIds = originalPackIds.filter((id) => !activeIds.includes(id));
+      if (removedIds.length) {
+        const { error: archiveError } = await variantsDb.from("product_variants").update({ is_active: false }).in("id", removedIds);
+        if (archiveError) { setError(archiveError.message); setSaving(false); return; }
+      }
+      await queryClient.invalidateQueries({ queryKey: ["products"] });
+    }
+    setNotice(editingId ? "Changes saved." : table === "products" ? "Product created." : formMode === "subcategory" ? "Subcategory added." : "Category added.");
     setFormOpen(false);
     setEditingId(null);
     setSaving(false);
@@ -343,8 +404,11 @@ export default function AdminResourcePage({ table, title, description, fields, o
                 if (field.type === "image" || field.type === "images" || field.type === "document") return <label key={field.key} className="text-xs font-bold tracking-[.01em] text-[#4d6250] sm:col-span-2">{fieldLabel}{field.type === "images" && <textarea rows={3} value={String(value ?? "[]")} onChange={(event) => setForm((previous) => ({ ...previous, [field.key]: event.target.value }))} className={inputClass} aria-label="Product image URL JSON array" />}{field.type !== "images" && <input type="url" required={field.required} value={String(value ?? "")} placeholder="https://…" onChange={(event) => setForm((previous) => ({ ...previous, [field.key]: event.target.value }))} className={inputClass} />}<span className="mt-2 block text-[11px] font-normal text-[#849082]">Upload file, or paste a URL{field.type === "images" ? "; uploaded images are added to the JSON list" : ""}.</span><input type="file" multiple={field.type === "images"} accept={field.type === "document" ? "application/pdf,image/jpeg,image/png,image/webp" : "image/jpeg,image/png,image/webp,image/svg+xml"} onChange={async (event) => { if (!event.target.files?.length) return; setSaving(true); setError(""); try { const files = Array.from(event.target.files); const urls = await Promise.all(files.map((asset) => uploadAdminAsset(asset, table, field.type === "document" ? "documents" : "public-media"))); setForm((previous) => ({ ...previous, [field.key]: field.type === "images" ? JSON.stringify([...JSON.parse(String(previous[field.key] || "[]")), ...urls], null, 2) : urls[0] })); } catch (uploadError) { setError(uploadError instanceof Error ? uploadError.message : "Upload failed."); } finally { setSaving(false); event.target.value = ""; } }} className="mt-2 block w-full rounded-xl border border-dashed border-[#cbd9c1] bg-[#f8fbf4] p-3 text-xs text-[#60705d] file:mr-3 file:rounded-lg file:border-0 file:bg-[#e8f2dc] file:px-3 file:py-1.5 file:font-bold file:text-[#326d2c]" />{typeof value === "string" && value && field.type === "image" && <img src={value} alt="Selected upload preview" className="mt-3 h-24 w-32 rounded-lg border border-[#dfe7d9] object-cover" />}</label>;
                 return <label key={field.key} className="text-xs font-bold tracking-[.01em] text-[#4d6250]">{fieldLabel}<input type={field.type === "number" ? "number" : "text"} required={field.required} value={String(value ?? "")} placeholder={field.placeholder} onChange={(event) => setForm((previous) => ({ ...previous, [field.key]: event.target.value }))} className={inputClass} /></label>;
               })}
+              {table === "products" && <section className="sm:col-span-2 rounded-2xl border border-[#dfe8d6] bg-[#f8fbf4] p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-heading text-lg font-semibold text-[#173b25]">Pack price & inventory</h3><p className="mt-1 text-xs leading-5 text-[#72806e]">Add or edit pack size, price and stock here. Inventory uses these same pack records.</p></div><button type="button" onClick={() => setProductPacks((current) => [...current, { pack_size: "", sku: "", price: "", stock_qty: "0", reserved_qty: 0, is_active: true }])} className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#bed7aa] bg-white px-3.5 text-xs font-bold text-[#34772d] hover:bg-[#edf6e5]"><Plus size={14}/> Add pack</button></div>
+                {packsLoading ? <p className="mt-4 text-sm text-[#72806e]">Loading product packs…</p> : productPacks.length === 0 ? <p className="mt-4 rounded-xl border border-dashed border-[#d7e2ce] bg-white p-4 text-sm text-[#7b8778]">No packs added yet. Add a pack size to set its price and stock.</p> : <div className="mt-4 space-y-3">{productPacks.map((pack, index) => <div key={pack.id ?? `new-${index}`} className="grid gap-3 rounded-xl border border-[#e2e9dc] bg-white p-3 sm:grid-cols-2 lg:grid-cols-5"><label className="text-[11px] font-bold text-[#536451]">Pack size<input value={pack.pack_size} onChange={(event) => setProductPacks((list) => list.map((item, i) => i === index ? { ...item, pack_size: event.target.value } : item))} placeholder="e.g. 1 kg" className={inputClass}/></label><label className="text-[11px] font-bold text-[#536451]">SKU (optional)<input value={pack.sku} onChange={(event) => setProductPacks((list) => list.map((item, i) => i === index ? { ...item, sku: event.target.value } : item))} className={inputClass}/></label><label className="text-[11px] font-bold text-[#536451]">Price (₹)<input type="number" min="0.01" step="0.01" value={pack.price} onChange={(event) => setProductPacks((list) => list.map((item, i) => i === index ? { ...item, price: event.target.value } : item))} className={inputClass}/></label><label className="text-[11px] font-bold text-[#536451]">Stock quantity<input type="number" min={pack.reserved_qty} step="1" value={pack.stock_qty} onChange={(event) => setProductPacks((list) => list.map((item, i) => i === index ? { ...item, stock_qty: event.target.value } : item))} className={inputClass}/>{pack.reserved_qty > 0 && <span className="mt-1 block font-normal text-[#829080]">{pack.reserved_qty} reserved</span>}</label><div className="flex items-end justify-between gap-2"><label className="flex min-h-11 flex-1 items-center gap-2 rounded-xl border border-[#e5eadf] px-3 text-xs font-semibold text-[#526552]"><input type="checkbox" checked={pack.is_active} onChange={(event) => setProductPacks((list) => list.map((item, i) => i === index ? { ...item, is_active: event.target.checked } : item))} className="accent-[#4abd00]"/>Active</label><button type="button" onClick={() => setProductPacks((list) => list.filter((_, i) => i !== index))} aria-label="Remove pack" className="grid size-10 place-items-center rounded-xl border border-red-100 text-red-600 hover:bg-red-50"><Trash2 size={15}/></button></div></div>)}</div>}
+              </section>}
             </div></div>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e6eadf] bg-[#fffef9] px-5 py-4 sm:px-7"><p className="text-xs text-[#829080]">Complete the required fields before saving.</p><button type="submit" disabled={saving} className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#4abd00] px-6 text-sm font-extrabold text-[#143b20] shadow-[0_8px_18px_rgba(74,189,0,.2)] transition duration-300 hover:-translate-y-0.5 hover:bg-[#63c92a] disabled:cursor-not-allowed disabled:opacity-60">{saving ? "Saving…" : editingId ? "Save changes" : isCategories ? formMode === "subcategory" ? "Create subcategory" : "Create category" : table === "products" ? "Create product" : "Create item"}</button></div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e6eadf] bg-[#fffef9] px-5 py-4 sm:px-7"><p className="text-xs text-[#829080]">Complete the required fields before saving.</p><button type="submit" disabled={saving || packsLoading} className="inline-flex min-h-11 items-center justify-center rounded-full bg-[#4abd00] px-6 text-sm font-extrabold text-[#143b20] shadow-[0_8px_18px_rgba(74,189,0,.2)] transition duration-300 hover:-translate-y-0.5 hover:bg-[#63c92a] disabled:cursor-not-allowed disabled:opacity-60">{saving ? "Saving…" : editingId ? "Save changes" : isCategories ? formMode === "subcategory" ? "Create subcategory" : "Create category" : table === "products" ? "Create product" : "Create item"}</button></div>
           </form>
         </div>
       )}
@@ -352,10 +416,17 @@ export default function AdminResourcePage({ table, title, description, fields, o
       <div className="admin-dashboard-panel mt-6 overflow-hidden rounded-[1.4rem] border border-[#e1e8dc] bg-white shadow-[0_12px_36px_rgba(27,58,34,.055)] sm:mt-7 sm:rounded-[1.7rem]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#edf0e9] px-4 py-4 sm:px-5"><div><h2 className="font-heading text-lg font-semibold text-[#153b25]">Your {title.toLocaleLowerCase()}</h2><p className="mt-0.5 text-xs text-[#849082]">{loading ? "Loading entries…" : `${visibleRows.length} shown · ${rows.length} total`}</p></div><label className="relative block w-full sm:max-w-[300px]"><Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#82917c]" aria-hidden="true" /><input value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder={`Search ${title.toLocaleLowerCase()}…`} className="min-h-10 w-full rounded-full border border-[#e1e8dc] bg-[#fbfcf8] pl-9 pr-4 text-sm text-[#173b25] outline-none transition placeholder:text-[#9aa497] focus:border-[#91bc65] focus:ring-4 focus:ring-[#91bc65]/10" /></label></div>
         {isCategories && <div className="flex flex-wrap items-center gap-2 border-b border-[#edf0e9] bg-[#fcfdf9] px-4 py-3 sm:px-5"><div className="flex flex-wrap gap-1.5">{([{ id: "all", label: "All" }, { id: "main", label: "Main categories" }, { id: "sub", label: "Subcategories" }, { id: "with-products", label: "With products" }] as { id: CategoryFilter; label: string }[]).map((filter) => <button key={filter.id} type="button" onClick={() => { setCategoryFilter(filter.id); if (filter.id !== "sub") setParentFilter(""); }} className={`rounded-full px-3.5 py-2 text-xs font-bold transition duration-200 ${categoryFilter === filter.id ? "bg-[#e9f3df] text-[#28642f] shadow-inner" : "text-[#718071] hover:bg-[#f0f5eb] hover:text-[#31583a]"}`}>{filter.label}</button>)}</div><label className="relative ml-auto min-w-[190px]"><select value={parentFilter} onChange={(event) => { setParentFilter(event.target.value); if (event.target.value) setCategoryFilter("sub"); }} className="min-h-9 w-full appearance-none rounded-full border border-[#e1e8dc] bg-white pl-3.5 pr-9 text-xs font-semibold text-[#536854] outline-none transition focus:border-[#91bc65]"><option value="">All parent categories</option>{mainCategories.map((category) => <option key={category.id} value={category.id}>{category.name_en || "Unnamed category"}</option>)}</select><ChevronDown size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#82917c]" /></label></div>}
-        <div className="overflow-x-auto"><table className={`w-full text-left text-sm ${isCategories ? "min-w-[850px]" : "min-w-[700px]"}`}><thead className="bg-[#f6f8f1] text-[11px] font-extrabold uppercase tracking-[.1em] text-[#73836d]"><tr>{isCategories ? <><th className="px-4 py-3.5 sm:px-5">Category name</th><th className="px-4 py-3.5 sm:px-5">URL slug</th><th className="px-4 py-3.5 sm:px-5">Type / parent</th><th className="px-4 py-3.5 sm:px-5">Products</th><th className="px-4 py-3.5 sm:px-5">Status</th></> : fields.slice(0, 4).map((field) => <th key={field.key} className="px-4 py-3.5 sm:px-5">{field.label}</th>)}<th className="px-4 py-3.5 sm:px-5">Actions</th></tr></thead><tbody>
-          {visibleRows.map((row, index) => isCategories ? <tr key={row.id} style={{ animationDelay: `${Math.min(index * 35, 280)}ms` }} className="animate-[fadeInUp_.35s_ease_both] border-t border-[#edf0e9] transition-colors hover:bg-[#fbfcf8]"><td className="px-4 py-3.5 sm:px-5"><div className="flex items-center gap-3"><span className={`grid size-9 shrink-0 place-items-center rounded-xl ${row.parent_id ? "bg-[#f3f6eb] text-[#789146]" : "bg-[#eaf3e2] text-[#38763a]"}`}>{row.parent_id ? <Layers3 size={16} /> : <FolderTree size={16} />}</span><div><p className="font-semibold text-[#334b37]">{String(row.name_en || "Unnamed category")}</p><p className="text-xs text-[#98a195]">{row.parent_id ? "Subcategory" : "Main category"}</p></div></div></td><td className="px-4 py-3.5 text-[#687968] sm:px-5">{displayValue(row.slug)}</td><td className="px-4 py-3.5 sm:px-5">{row.parent_id ? <span className="inline-flex items-center rounded-full bg-[#f7f5ec] px-2.5 py-1 text-xs font-medium text-[#746b4b]">↳ {parentName(row.parent_id)}</span> : <span className="inline-flex items-center rounded-full bg-[#eff6e9] px-2.5 py-1 text-xs font-semibold text-[#477541]">Main category</span>}</td><td className="px-4 py-3.5 sm:px-5"><span className="inline-flex min-w-8 items-center justify-center rounded-full bg-[#f4f7f0] px-2.5 py-1 text-xs font-bold text-[#526951]">{categoryCountFor(row as CategoryRow)}</span></td><td className="px-4 py-3.5 sm:px-5"><span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${row.is_active === false ? "text-[#9a8274]" : "text-[#4d8545]"}`}><span className={`size-1.5 rounded-full ${row.is_active === false ? "bg-[#c1a89a]" : "bg-[#63b64a]"}`} />{row.is_active === false ? "Hidden" : "Visible"}</span></td><td className="px-4 py-3.5 sm:px-5"><div className="flex items-center gap-1.5"><button type="button" onClick={() => openNewForm("subcategory", row.parent_id ? String(row.parent_id) : row.id)} title="Add a subcategory under this category" aria-label={`Add subcategory under ${String(row.name_en || "category")}`} className="grid size-9 place-items-center rounded-xl border border-[#e2e9de] text-[#6f8c55] transition hover:-translate-y-0.5 hover:border-[#9fc778] hover:bg-[#f2f8eb]"><Plus size={15} /></button><button type="button" onClick={() => openEditForm(row)} aria-label="Edit item" className="grid size-9 place-items-center rounded-xl border border-[#e2e9de] text-[#426447] transition hover:-translate-y-0.5 hover:border-[#9fc778] hover:bg-[#f2f8eb]"><Pencil size={15} /></button><button type="button" onClick={() => void handleDelete(row.id)} aria-label="Delete item" className="grid size-9 place-items-center rounded-xl border border-red-100 text-red-600 transition hover:-translate-y-0.5 hover:bg-red-50"><Trash2 size={15} /></button></div></td></tr> : <tr key={row.id} className="border-t border-[#edf0e9] transition-colors hover:bg-[#fbfcf8]">{fields.slice(0, 4).map((field) => <td key={field.key} className="max-w-xs truncate px-4 py-4 text-[#435644] sm:px-5">{table === "products" && field.key === "category_id" ? productCategoryName(row[field.key]) : displayValue(row[field.key])}</td>)}<td className="px-4 py-3.5 sm:px-5"><div className="flex gap-2"><button type="button" onClick={() => openEditForm(row)} aria-label="Edit item" className="grid size-9 place-items-center rounded-xl border border-[#e2e9de] text-[#426447] transition hover:-translate-y-0.5 hover:border-[#9fc778] hover:bg-[#f2f8eb]"><Pencil size={15} /></button><button type="button" onClick={() => void handleDelete(row.id)} aria-label="Delete item" className="grid size-9 place-items-center rounded-xl border border-red-100 text-red-600 transition hover:-translate-y-0.5 hover:bg-red-50"><Trash2 size={15} /></button></div></td></tr>)}
+        {table === "products" && <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 sm:p-4">{visibleRows.map((row) => {
+          const images = Array.isArray(row.images) ? row.images.filter((url): url is string => typeof url === "string") : [];
+          return <article key={row.id} role="button" tabIndex={0} onClick={() => void openEditForm(row)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); void openEditForm(row); } }} className="group cursor-pointer overflow-hidden rounded-2xl border border-[#e1e8dc] bg-white text-left shadow-[0_8px_24px_rgba(27,58,34,.045)] transition duration-200 hover:-translate-y-1 hover:border-[#b8d593] hover:shadow-[0_16px_34px_rgba(27,58,34,.10)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5c9c36]">
+            <div className="relative aspect-[4/3] overflow-hidden bg-[radial-gradient(circle_at_50%_35%,#ffffff,#edf5e5_78%)]">{images[0] ? <img src={images[0]} alt={String(row.name_en ?? "Product")} className="h-full w-full object-contain p-3 transition-transform duration-300 group-hover:scale-[1.03]" loading="lazy"/> : <div className="grid h-full place-items-center text-4xl text-[#71a849]">🌿</div>}<span className={`absolute left-3 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold ${row.is_active === false ? "bg-[#f3eee9] text-[#846b5f]" : "bg-[#eaf5df] text-[#34732d]"}`}>{row.is_active === false ? "Hidden" : "Visible"}</span>{row.is_upcoming === true && <span className="absolute right-3 top-3 rounded-full bg-[#143b24] px-2.5 py-1 text-[10px] font-bold text-white">Upcoming</span>}</div>
+            <div className="p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><h3 className="truncate font-heading text-base font-semibold text-[#153b25]">{String(row.name_en ?? "Unnamed product")}</h3><p className="mt-1 truncate text-xs text-[#758274]">/{String(row.slug ?? "")}</p></div><Eye size={17} className="mt-1 shrink-0 text-[#6b8a62]"/></div><p className="mt-2 line-clamp-2 min-h-8 text-[11px] leading-4 text-[#687768]">{String(row.description_en ?? "No description added yet.")}</p><div className="mt-2 flex flex-wrap gap-1.5"><span className="rounded-full bg-[#f3f7ed] px-2.5 py-1 text-[10px] font-semibold text-[#58734c]">{productCategoryName(row.category_id)}</span><span className="rounded-full bg-[#f6f5ef] px-2.5 py-1 text-[10px] font-semibold text-[#77745f]">{row.show_price === true ? "Online price on" : "Enquiry only"}</span></div><div className="mt-3 flex items-center justify-between border-t border-[#edf0e8] pt-2.5"><span className="text-xs font-bold text-[#34772d]">Click card to view / edit</span><div className="flex gap-2"><button type="button" onClick={(event) => { event.stopPropagation(); window.location.href = `/admin/products/${row.id}/variants`; }} className="rounded-lg border border-[#dce8d2] px-2.5 py-1.5 text-[10px] font-semibold text-[#34772d] hover:bg-[#f2f8eb]">Manage packs</button><button type="button" onClick={(event) => { event.stopPropagation(); void handleDelete(row.id); }} aria-label={`Delete ${String(row.name_en ?? "product")}`} className="grid size-8 place-items-center rounded-lg border border-red-100 text-red-600 hover:bg-red-50"><Trash2 size={14}/></button></div></div></div>
+          </article>;
+        })}{!loading && visibleRows.length === 0 && <p className="col-span-full px-4 py-12 text-center text-sm text-[#829080]">{searchTerm ? `No ${title.toLocaleLowerCase()} match “${searchTerm}”.` : `No ${title.toLocaleLowerCase()} added yet.`}</p>}</div>}
+        {table !== "products" && <div className="overflow-x-auto"><table className={`w-full text-left text-sm ${isCategories ? "min-w-[850px]" : "min-w-[700px]"}`}><thead className="bg-[#f6f8f1] text-[11px] font-extrabold uppercase tracking-[.1em] text-[#73836d]"><tr>{isCategories ? <><th className="px-4 py-3.5 sm:px-5">Category name</th><th className="px-4 py-3.5 sm:px-5">URL slug</th><th className="px-4 py-3.5 sm:px-5">Type / parent</th><th className="px-4 py-3.5 sm:px-5">Products</th><th className="px-4 py-3.5 sm:px-5">Status</th></> : fields.slice(0, 4).map((field) => <th key={field.key} className="px-4 py-3.5 sm:px-5">{field.label}</th>)}<th className="px-4 py-3.5 sm:px-5">Actions</th></tr></thead><tbody>
+          {visibleRows.map((row, index) => isCategories ? <tr key={row.id} style={{ animationDelay: `${Math.min(index * 35, 280)}ms` }} className="animate-[fadeInUp_.35s_ease_both] border-t border-[#edf0e9] transition-colors hover:bg-[#fbfcf8]"><td className="px-4 py-3.5 sm:px-5"><div className="flex items-center gap-3"><span className={`grid size-9 shrink-0 place-items-center rounded-xl ${row.parent_id ? "bg-[#f3f6eb] text-[#789146]" : "bg-[#eaf3e2] text-[#38763a]"}`}>{row.parent_id ? <Layers3 size={16} /> : <FolderTree size={16} />}</span><div><p className="font-semibold text-[#334b37]">{String(row.name_en || "Unnamed category")}</p><p className="text-xs text-[#98a195]">{row.parent_id ? "Subcategory" : "Main category"}</p></div></div></td><td className="px-4 py-3.5 text-[#687968] sm:px-5">{displayValue(row.slug)}</td><td className="px-4 py-3.5 sm:px-5">{row.parent_id ? <span className="inline-flex items-center rounded-full bg-[#f7f5ec] px-2.5 py-1 text-xs font-medium text-[#746b4b]">↳ {parentName(row.parent_id)}</span> : <span className="inline-flex items-center rounded-full bg-[#eff6e9] px-2.5 py-1 text-xs font-semibold text-[#477541]">Main category</span>}</td><td className="px-4 py-3.5 sm:px-5"><span className="inline-flex min-w-8 items-center justify-center rounded-full bg-[#f4f7f0] px-2.5 py-1 text-xs font-bold text-[#526951]">{categoryCountFor(row as CategoryRow)}</span></td><td className="px-4 py-3.5 sm:px-5"><span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${row.is_active === false ? "text-[#9a8274]" : "text-[#4d8545]"}`}><span className={`size-1.5 rounded-full ${row.is_active === false ? "bg-[#c1a89a]" : "bg-[#63b64a]"}`} />{row.is_active === false ? "Hidden" : "Visible"}</span></td><td className="px-4 py-3.5 sm:px-5"><div className="flex items-center gap-1.5"><button type="button" onClick={() => openNewForm("subcategory", row.parent_id ? String(row.parent_id) : row.id)} title="Add a subcategory under this category" aria-label={`Add subcategory under ${String(row.name_en || "category")}`} className="grid size-9 place-items-center rounded-xl border border-[#e2e9de] text-[#6f8c55] transition hover:-translate-y-0.5 hover:border-[#9fc778] hover:bg-[#f2f8eb]"><Plus size={15} /></button><button type="button" onClick={() => openEditForm(row)} aria-label="Edit item" className="grid size-9 place-items-center rounded-xl border border-[#e2e9de] text-[#426447] transition hover:-translate-y-0.5 hover:border-[#9fc778] hover:bg-[#f2f8eb]"><Pencil size={15} /></button><button type="button" onClick={() => void handleDelete(row.id)} aria-label="Delete item" className="grid size-9 place-items-center rounded-xl border border-red-100 text-red-600 transition hover:-translate-y-0.5 hover:bg-red-50"><Trash2 size={15} /></button></div></td></tr> : <tr key={row.id} className="border-t border-[#edf0e9] transition-colors hover:bg-[#fbfcf8]">{fields.slice(0, 4).map((field) => <td key={field.key} className="max-w-xs truncate px-4 py-4 text-[#435644] sm:px-5">{displayValue(row[field.key])}</td>)}<td className="px-4 py-3.5 sm:px-5"><div className="flex gap-2"><button type="button" onClick={() => openEditForm(row)} aria-label="Edit item" className="grid size-9 place-items-center rounded-xl border border-[#e2e9de] text-[#426447] transition hover:-translate-y-0.5 hover:border-[#9fc778] hover:bg-[#f2f8eb]"><Pencil size={15} /></button><button type="button" onClick={() => void handleDelete(row.id)} aria-label="Delete item" className="grid size-9 place-items-center rounded-xl border border-red-100 text-red-600 transition hover:-translate-y-0.5 hover:bg-red-50"><Trash2 size={15} /></button></div></td></tr>)}
           {!loading && visibleRows.length === 0 && <tr><td colSpan={isCategories ? 6 : Math.min(fields.length, 4) + 1} className="px-5 py-12 text-center text-sm text-[#829080]">{searchTerm ? `No ${title.toLocaleLowerCase()} match “${searchTerm}”.` : isCategories && categoryFilter === "with-products" ? "No categories with assigned products were found." : `No ${title.toLocaleLowerCase()} added yet.`}</td></tr>}
-        </tbody></table></div>{loading && <p className="px-5 py-5 text-sm text-[#829080]">Loading…</p>}
+        </tbody></table></div>}{loading && <p className="px-5 py-5 text-sm text-[#829080]">Loading…</p>}
       </div>
       {isCategories && <div className="mt-3 flex items-start gap-2 px-1 text-xs leading-5 text-[#829080]"><Sparkles size={14} className="mt-0.5 shrink-0 text-[#84a95c]" /><p>Use the <strong className="font-semibold text-[#5d7158]">＋</strong> on a category row to add a subcategory directly under it. Use <strong className="font-semibold text-[#5d7158]">Products</strong> to open product management and assign products to a category or subcategory.</p></div>}
     </section>

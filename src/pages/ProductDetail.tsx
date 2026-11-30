@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,6 +9,9 @@ import {
   Phone,
   ShieldCheck,
   Sparkles,
+  ShoppingCart,
+  Minus,
+  Plus,
 } from "lucide-react";
 import Badge from "../components/ui/Badge";
 import ProductGallery from "../components/products/ProductGallery";
@@ -23,12 +26,28 @@ import { siteConfig } from "../lib/siteConfig";
 import SEOHead from "../lib/seo";
 import productDetailBackground from "../assets/product-detail-background.png";
 import { ProductDetailSkeleton } from "../components/ui/SaveEcoSkeleton";
+import { useCart } from "../components/cart/CartContext";
+import { PUBLIC_MINIMUM_STOCK } from "../lib/inventory";
 
 export default function ProductDetail() {
   const { slug = "" } = useParams();
   const { data: products = [], isLoading, isError } = useProducts();
   const product = products.find((item) => item.slug === slug);
   const [enquiryOpen, setEnquiryOpen] = useState(false);
+  const [selectedVariantId, setSelectedVariantId] = useState("");
+  const [quantity, setQuantity] = useState(1);
+  const { add: addToCart, buyNow, setPendingOrderId } = useCart();
+  const navigate = useNavigate();
+  const activeVariants = (product?.variants ?? []).filter((variant) => variant.is_active);
+  const purchasableVariants = activeVariants.filter((variant) => variant.available_stock > PUBLIC_MINIMUM_STOCK);
+  const selectedVariant = purchasableVariants.find((variant) => variant.id === selectedVariantId) ?? purchasableVariants[0];
+  const listedPrice = product?.show_price && !product.is_upcoming && activeVariants.length === 0 && product.price != null && Number.isFinite(Number(product.price))
+    ? Number(product.price)
+    : null;
+  // Keep the purchase panel visible whenever online sales are enabled. If the
+  // admin has not configured a pack price and stock yet, explain why checkout
+  // is unavailable instead of hiding the cart action entirely.
+  const canShowOrderPanel = Boolean(product?.show_price && !product?.is_upcoming);
   const related = product?.category?.slug
     ? products
         .filter(
@@ -150,18 +169,46 @@ export default function ProductDetail() {
                       {product.short_description}
                     </p>
                   )}
-                  {product.pack_sizes && product.pack_sizes.length > 0 && (
+                  {(product.variants?.some((variant) => variant.is_active) || (product.pack_sizes && product.pack_sizes.length > 0)) && (
                     <div className="mt-5 flex items-center gap-2 border-b border-[#dfe8d7] pb-4 text-[11px] font-bold uppercase tracking-[.12em] text-[#71806f]">
                       <PackageCheck size={16} className="text-[#57943a]" aria-hidden="true" />
-                      {product.pack_sizes.length} pack size{product.pack_sizes.length > 1 ? "s" : ""} available
+                      {product.variants ? product.variants.filter((variant) => variant.is_active && variant.available_stock > PUBLIC_MINIMUM_STOCK).length : product.pack_sizes?.length || 0} pack size{(product.variants ? product.variants.filter((variant) => variant.is_active && variant.available_stock > PUBLIC_MINIMUM_STOCK).length : product.pack_sizes?.length || 0) > 1 ? "s" : ""} available
                     </div>
                   )}
-                  {product.show_price && product.price !== null && product.price !== undefined && Number.isFinite(Number(product.price)) && (
-                    <div className="mt-4 flex items-baseline gap-2" aria-label={`Price ${new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(Number(product.price))}`}>
-                      <span className="text-[10px] font-bold uppercase tracking-[.16em] text-[#75816f]">Price</span>
-                      <span className="font-heading text-2xl font-semibold tracking-[-.03em] text-[#17652b] sm:text-[1.75rem]">
-                        {new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(Number(product.price))}
-                      </span>
+                  {canShowOrderPanel && (
+                    <div className="mt-4 rounded-2xl border border-[#dfe9d6] bg-white/85 p-3.5 shadow-sm sm:max-w-lg sm:p-4">
+                      <label className="block text-xs font-bold text-[#536451]">Choose pack size
+                        {activeVariants.length > 0 ? (
+                          <select value={selectedVariant?.id ?? ""} onChange={(event) => { setSelectedVariantId(event.target.value); setQuantity(1); }} className="mt-1.5 h-11 w-full rounded-xl border border-[#dce5d7] bg-white px-3 text-sm outline-none focus:border-[#82b75a]">
+                            {activeVariants.map((variant) => <option key={variant.id} value={variant.id} disabled={variant.available_stock <= PUBLIC_MINIMUM_STOCK}>{variant.pack_size}{variant.available_stock <= PUBLIC_MINIMUM_STOCK ? " · Out of stock" : ` · ${new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(Number(variant.price))}`}</option>)}
+                          </select>
+                        ) : (
+                          <div className="mt-1.5 flex min-h-11 items-center rounded-xl border border-[#dce5d7] bg-[#f7f9f3] px-3 text-sm font-medium text-[#788675]">
+                            {product.pack_sizes?.length ? product.pack_sizes.join(", ") : "Pack sizes are being configured"}
+                          </div>
+                        )}
+                      </label>
+                      {selectedVariant ? (
+                        <>
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                            <div><span className="block text-[10px] font-bold uppercase tracking-[.14em] text-[#75816f]">Pack price</span><strong className="font-heading text-2xl text-[#17652b]">{new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(Number(selectedVariant.price))}</strong><span className="ml-2 text-xs text-[#71806f]">{selectedVariant.available_stock} available</span></div>
+                            <div className="inline-flex h-10 items-center rounded-full border border-[#dce5d7] bg-white"><button type="button" aria-label="Decrease quantity" disabled={quantity<=1} onClick={()=>setQuantity(q=>Math.max(1,q-1))} className="grid size-9 place-items-center disabled:opacity-40"><Minus size={14}/></button><span className="min-w-7 text-center text-sm font-bold">{quantity}</span><button type="button" aria-label="Increase quantity" disabled={quantity>=Math.min(99,selectedVariant.available_stock-PUBLIC_MINIMUM_STOCK)} onClick={()=>setQuantity(q=>Math.min(99,selectedVariant.available_stock-PUBLIC_MINIMUM_STOCK,q+1))} className="grid size-9 place-items-center disabled:opacity-40"><Plus size={14}/></button></div>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="mt-3">
+                          {listedPrice !== null && <p className="text-sm font-semibold text-[#536451]">Listed price <strong className="ml-2 font-heading text-xl text-[#17652b]">{new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(listedPrice)}</strong></p>}
+                          <p className="mt-2 text-xs leading-5 text-[#788675]">{activeVariants.length ? "This pack is low in stock and temporarily unavailable for online orders. Please contact us for help." : "Pack-wise price and stock are not configured for online checkout yet. Please contact us to order."}</p>
+                        </div>
+                      )}
+                      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <button type="button" disabled={!selectedVariant || selectedVariant.available_stock<=PUBLIC_MINIMUM_STOCK} onClick={()=>selectedVariant && addToCart(product,selectedVariant,quantity)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-[#4abd00] px-4 text-sm font-extrabold text-[#173b25] shadow-[0_7px_18px_rgba(74,189,0,.17)] transition hover:-translate-y-0.5 hover:bg-[#43ad00] disabled:cursor-not-allowed disabled:bg-[#dce5d7]">
+                          <ShoppingCart size={16}/>{!selectedVariant ? (activeVariants.length ? "Out of stock" : "Pack setup pending") : "Add to cart"}
+                        </button>
+                        <button type="button" disabled={!selectedVariant || selectedVariant.available_stock<=PUBLIC_MINIMUM_STOCK} onClick={()=>{ if (!selectedVariant) return; buyNow(product,selectedVariant,quantity); setPendingOrderId(null); navigate(`/cart?buy_now=${encodeURIComponent(selectedVariant.id)}`); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#24732f] bg-white px-4 text-sm font-extrabold text-[#17652b] transition hover:-translate-y-0.5 hover:bg-[#f2f8ec] disabled:cursor-not-allowed disabled:opacity-50">
+                          Order now <ArrowRight size={16}/>
+                        </button>
+                      </div>
                     </div>
                   )}
                   <div className="mt-4 flex flex-wrap gap-2">
@@ -207,14 +254,14 @@ export default function ProductDetail() {
                       <p className="mt-2 text-sm leading-6 text-[#627061]">{product.how_to_use}</p>
                     </article>
                   )}
-                  {product.pack_sizes && product.pack_sizes.length > 0 && (
+                  {(product.variants?.some((variant) => variant.is_active) || (product.pack_sizes && product.pack_sizes.length > 0)) && (
                     <article className="pt-5 sm:pt-6">
                       <h2 className="text-xl sm:text-2xl">
                         <span className="saveeco-title-main">Available</span>{" "}
                         <span className="saveeco-title-accent">pack size</span>
                       </h2>
                       <div className="mt-3 flex flex-wrap gap-2">
-                        {product.pack_sizes.map((size) => <Badge key={size}>{size}</Badge>)}
+                        {(product.variants?.filter((variant) => variant.is_active).map((variant) => variant.pack_size) ?? product.pack_sizes ?? []).map((size) => <Badge key={size}>{size}</Badge>)}
                       </div>
                     </article>
                   )}

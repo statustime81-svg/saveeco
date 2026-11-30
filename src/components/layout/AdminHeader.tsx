@@ -4,7 +4,9 @@ import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "../../lib/supabase";
 
 const adminDestinations = [
-  { label: "Products", to: "/admin/products", terms: "products catalogue items" },
+  { label: "Products", to: "/admin/products", terms: "products catalogue items packs stock pricing" },
+  { label: "Orders", to: "/admin/orders", terms: "orders payments fulfillment tracking" },
+  { label: "Delivery & offers", to: "/admin/commerce", terms: "shipping delivery charges gst coupons discounts" },
   { label: "Enquiries", to: "/admin/enquiries", terms: "enquiries messages contact inbox" },
   { label: "Partner leads", to: "/admin/partners", terms: "partners partner leads applications" },
   { label: "Gallery", to: "/admin/gallery", terms: "gallery photos videos media" },
