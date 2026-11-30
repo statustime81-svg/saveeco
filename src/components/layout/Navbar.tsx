@@ -369,16 +369,39 @@ export default function Navbar() {
           </a>
         </div>
 
-        <button
-          type="button"
-          className="saveeco-navbar__toggle grid size-11 shrink-0 place-items-center rounded-2xl border border-[#dce8da] bg-[#f7faf5] text-[#17652b] shadow-[0_4px_14px_rgba(25,74,34,.07)] transition duration-200 hover:-translate-y-0.5 hover:border-[#a9ca91] hover:bg-[#eaf4e7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary xl:hidden"
-          onClick={() => setMenuOpen((open) => !open)}
-          aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
-          aria-expanded={menuOpen}
-          aria-controls="saveeco-mobile-navigation"
-        >
-          {menuOpen ? <X size={21} /> : <Menu size={21} />}
-        </button>
+        <div className="flex shrink-0 items-center gap-2 xl:hidden">
+          <Link
+            to="/orders"
+            aria-label="Track orders"
+            title="Orders"
+            className="relative grid size-10 place-items-center rounded-full border border-[#dce8d2] bg-white text-[#315e34] transition hover:bg-[#f2f8eb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <ClipboardList size={18} aria-hidden="true" />
+          </Link>
+          <Link
+            to="/cart"
+            aria-label={`Shopping cart, ${cartCount} items`}
+            title="Cart"
+            className="relative grid size-10 place-items-center rounded-full border border-[#dce8d2] bg-white text-[#315e34] transition hover:bg-[#f2f8eb] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          >
+            <ShoppingCart size={18} aria-hidden="true" />
+            {cartCount > 0 && (
+              <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-[#4abd00] px-1 text-[10px] font-bold text-[#173b25]">
+                {cartCount}
+              </span>
+            )}
+          </Link>
+          <button
+            type="button"
+            className="saveeco-navbar__toggle grid size-11 shrink-0 place-items-center rounded-2xl border border-[#dce8da] bg-[#f7faf5] text-[#17652b] shadow-[0_4px_14px_rgba(25,74,34,.07)] transition duration-200 hover:-translate-y-0.5 hover:border-[#a9ca91] hover:bg-[#eaf4e7] focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={menuOpen}
+            aria-controls="saveeco-mobile-navigation"
+          >
+            {menuOpen ? <X size={21} /> : <Menu size={21} />}
+          </button>
+        </div>
       </div>
 
       {menuOpen && (
