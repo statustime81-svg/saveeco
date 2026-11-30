@@ -1,7 +1,8 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Minus, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, MapPin, Minus, Plus, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { motion } from "framer-motion";
 import Navbar from "../components/layout/Navbar";
 import TopBar from "../components/layout/TopBar";
 import Footer from "../components/layout/Footer";
@@ -44,6 +45,7 @@ function loadRazorpay() {
 type CheckoutDetails = { name: string; phone: string; email: string; address_line: string; landmark: string; city: string; state: string; pincode: string };
 type CheckoutRule = { shipping_fee: number; free_shipping_threshold: number | null; gst_enabled: boolean; gst_rate: number };
 type CheckoutOffer = { id: string; name: string; code: string | null; scope: "product" | "cart" | "shipping"; product_id: string | null; discount_type: "percent" | "fixed" | "free_shipping"; discount_value: number; minimum_order_amount: number; maximum_discount: number | null; starts_at: string | null; ends_at: string | null; is_active: boolean };
+type OrderSuccess = { orderNumber: string; savedAmount: number; deliveryAddress: string };
 export default function CartPage() {
   const { items, setQuantity, remove, clear, pendingOrderId, setPendingOrderId, directItem, clearBuyNow } = useCart();
   const [searchParams] = useSearchParams();
@@ -56,6 +58,14 @@ export default function CartPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [orderSuccess, setOrderSuccess] = useState<OrderSuccess | null>(null);
+  useEffect(() => {
+    if (!orderSuccess) return;
+    const timer = window.setTimeout(() => {
+      navigate(`/orders?order_number=${encodeURIComponent(orderSuccess.orderNumber)}`, { replace: true });
+    }, 3200);
+    return () => window.clearTimeout(timer);
+  }, [orderSuccess, navigate]);
   const pricingQuery = useQuery({
     queryKey: ["checkout-rules"],
     enabled: Boolean(supabase && checkoutItems.length),
@@ -141,9 +151,18 @@ export default function CartPage() {
             });
             if (verifyError || verified?.error) throw new Error(verified?.error ?? await functionErrorMessage(verifyError, "Could not verify payment."));
             saveOrderReference(verified.order_number, form.phone);
-            await queryClient.invalidateQueries({ queryKey: ["products"] });
+            // Refresh inventory in the background so the success animation appears immediately.
+            void queryClient.invalidateQueries({ queryKey: ["products"] });
             if (buyNowVariant) { remove(buyNowVariant); clearBuyNow(); } else clear();
-            navigate(`/orders?order_number=${encodeURIComponent(verified.order_number)}`);
+            setPendingOrderId(null);
+            setOrderSuccess({
+              orderNumber: verified.order_number,
+              savedAmount: pricing.productDiscount + pricing.cartDiscount,
+              deliveryAddress: [form.address_line, form.landmark, form.city, form.state, form.pincode]
+                .map((part) => part.trim())
+                .filter(Boolean)
+                .join(", "),
+            });
           } catch (verifyFailure) {
             setPendingOrderId(data.order_id);
             setError(verifyFailure instanceof Error ? verifyFailure.message : "Payment is received, but confirmation is delayed. Keep this cart and retry verification.");
@@ -164,6 +183,44 @@ export default function CartPage() {
       setError(failure instanceof Error ? failure.message : "Unable to start payment. Please try again.");
       setBusy(false);
     }
+  }
+
+  if (orderSuccess) {
+    return <main className="relative grid min-h-screen overflow-hidden bg-[#fffefa] px-5 py-12 font-body text-[#173b25]">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <motion.span className="absolute left-[18%] top-[22%] size-2 rounded-full bg-[#9ee7c7]" animate={{ y: [0, -18, 0], opacity: [0.25, 1, 0.25] }} transition={{ duration: 2.2, repeat: Infinity }} />
+        <motion.span className="absolute right-[20%] top-[30%] size-3 rounded-full bg-[#c4edaa]" animate={{ y: [0, 16, 0], opacity: [0.2, 1, 0.2] }} transition={{ duration: 2.6, repeat: Infinity, delay: 0.3 }} />
+        <motion.span className="absolute bottom-[24%] left-[27%] size-2 rounded-full bg-[#d8ef9b]" animate={{ y: [0, -14, 0], opacity: [0.2, 1, 0.2] }} transition={{ duration: 2.4, repeat: Infinity, delay: 0.6 }} />
+        <motion.span className="absolute bottom-[29%] right-[25%] size-2.5 rounded-full bg-[#a6e8cf]" animate={{ y: [0, 18, 0], opacity: [0.2, 1, 0.2] }} transition={{ duration: 2.8, repeat: Infinity, delay: 0.9 }} />
+      </div>
+      <section className="relative z-10 mx-auto flex w-full max-w-xl flex-col items-center justify-center text-center">
+        <motion.div
+          initial={{ scale: 0.35, rotate: -18, opacity: 0 }}
+          animate={{ scale: 1, rotate: 0, opacity: 1 }}
+          transition={{ type: "spring", stiffness: 190, damping: 14, delay: 0.04 }}
+          className="relative grid size-36 place-items-center rounded-[2.25rem] bg-[#d8f7ec] shadow-[0_18px_55px_rgba(11,163,113,.18)] sm:size-44"
+        >
+          <motion.div initial={{ scale: 0.5 }} animate={{ scale: 1 }} transition={{ delay: 0.1, type: "spring", stiffness: 180 }} className="grid size-28 place-items-center rounded-full border-[5px] border-white bg-[#0aa879] text-white shadow-inner sm:size-36">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="size-16 sm:size-20">
+              <motion.path d="M4.5 12.5 9.5 17 20 6.5" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.45, delay: 0.18 }} />
+            </svg>
+          </motion.div>
+          <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ delay: 0.2, type: "spring" }} className="absolute -right-2 top-2 grid size-10 place-items-center rounded-full bg-[#f0f8d9] text-[#6d9a24] shadow-sm"><Sparkles size={19} /></motion.span>
+        </motion.div>
+        <motion.div initial={{ y: 12, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.12, duration: 0.28 }}>
+          <p className="mt-9 text-xs font-bold uppercase tracking-[.2em] text-[#6b9c52]">Payment confirmed</p>
+          <h1 className="mt-2 font-heading text-3xl font-bold text-[#0aa879] sm:text-4xl">Order successful!</h1>
+          {orderSuccess.savedAmount > 0 && <p className="mt-2 text-base text-[#66736b] sm:text-lg">You saved <strong className="text-[#263c30]">{money(orderSuccess.savedAmount)}</strong> with this order</p>}
+          <p className="mt-3 inline-flex items-center gap-2 rounded-full bg-[#f3f8ed] px-4 py-2 text-xs font-semibold text-[#49654d]">Order #{orderSuccess.orderNumber}</p>
+        </motion.div>
+        <motion.div initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.3, duration: 0.3 }} className="mt-14 flex max-w-full items-start gap-2 text-left text-sm leading-6 text-[#778078] sm:mt-20">
+          <MapPin size={19} className="mt-1 shrink-0 text-[#314b39]" />
+          <span className="line-clamp-2">Delivering to {orderSuccess.deliveryAddress}</span>
+        </motion.div>
+        <p className="mt-8 text-xs text-[#9aa39b]">Taking you to your order details…</p>
+        <button type="button" onClick={() => navigate(`/orders?order_number=${encodeURIComponent(orderSuccess.orderNumber)}`, { replace: true })} className="mt-3 rounded-full px-4 py-2 text-sm font-bold text-[#2f7b3d] hover:bg-[#f1f7ec]">View order now</button>
+      </section>
+    </main>;
   }
 
   return <><TopBar /><Navbar /><main className="min-h-[60vh] bg-[#fbfaf5] px-4 py-8 font-body text-[#173b25] sm:px-8 sm:py-12">
