@@ -30,7 +30,7 @@ type ProductDay = { key: string; day: string; date: string; count: number };
 
 const emptyCounts: Counts = { products: 0, enquiries: 0, partners: 0, gallery: 0 };
 
-function useCountUp(target: number, active: boolean, duration = 1100) {
+function useCountUp(target: number, active: boolean, duration = 1900) {
   const [value, setValue] = useState(0);
   const frameRef = useRef<number | null>(null);
 
@@ -40,11 +40,20 @@ function useCountUp(target: number, active: boolean, duration = 1100) {
       return;
     }
 
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setValue(target);
+      return;
+    }
+
     const startTime = performance.now();
     const tick = (now: number) => {
       const progress = Math.min((now - startTime) / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3); // easeOutCubic
-      setValue(Math.round(target * eased));
+      // Ease in and out so the counter starts gently, moves steadily, then settles.
+      const eased = progress < 0.5
+        ? 4 * progress * progress * progress
+        : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+      const nextValue = progress === 1 ? target : Math.round(target * eased);
+      setValue((current) => current === nextValue ? current : nextValue);
       if (progress < 1) frameRef.current = requestAnimationFrame(tick);
     };
 
@@ -57,19 +66,8 @@ function useCountUp(target: number, active: boolean, duration = 1100) {
   return value;
 }
 
-function CountUp({ value, loading, delay = 0 }: { value: number; loading: boolean; delay?: number }) {
-  const [active, setActive] = useState(false);
-
-  useEffect(() => {
-    if (loading) {
-      setActive(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setActive(true), delay);
-    return () => window.clearTimeout(timer);
-  }, [loading, delay]);
-
-  const current = useCountUp(value, active);
+function CountUp({ value, loading }: { value: number; loading: boolean }) {
+  const current = useCountUp(value, !loading);
 
   return <>{loading ? "…" : current}</>;
 }
@@ -91,6 +89,7 @@ function formatActivityDate(value: string) {
 }
 
 function ProductWeekChart({ data, loading }: { data: ProductDay[]; loading: boolean }) {
+  const [activeDay, setActiveDay] = useState<string | null>(null);
   const peak = Math.max(5, ...data.map((item) => item.count));
   const scale = Math.ceil(peak / 5) * 5;
   const chartTop = 27;
@@ -101,16 +100,19 @@ function ProductWeekChart({ data, loading }: { data: ProductDay[]; loading: bool
   return (
     <div className="admin-week-chart mt-4 overflow-hidden rounded-2xl border border-[#eee6d5] bg-[radial-gradient(ellipse_at_50%_0%,rgba(235,245,220,.42),transparent_62%),rgba(255,253,248,.92)] px-2 pt-2 transition duration-300 sm:px-4">
       <style>{`
-        .admin-week-bar rect.admin-week-bar-shape { transform-box: fill-box; transform-origin: center bottom; transition: transform 220ms ease, filter 220ms ease, opacity 220ms ease; }
-        .admin-week-bar .admin-week-hit { fill: transparent; transition: fill 180ms ease; }
-        .admin-week-bar:hover .admin-week-hit, .admin-week-bar:focus .admin-week-hit { fill: rgba(74, 189, 0, .055); }
-        .admin-week-bar:hover rect.admin-week-bar-shape, .admin-week-bar:focus rect.admin-week-bar-shape { transform: scale(1.08, 1.045); filter: drop-shadow(0 5px 5px rgba(53, 125, 34, .22)); }
+        .admin-week-bar { cursor: crosshair; }
+        .admin-week-bar rect.admin-week-bar-shape { transform-box: fill-box; transform-origin: center bottom; transition: transform 320ms cubic-bezier(.2,.8,.2,1), filter 320ms ease; }
+        .admin-week-bar .admin-week-hit { fill: transparent; transition: fill 240ms ease; }
+        .admin-week-bar:hover .admin-week-hit, .admin-week-bar:focus .admin-week-hit, .admin-week-bar.is-active .admin-week-hit { fill: rgba(74, 189, 0, .095); }
+        .admin-week-bar:hover rect.admin-week-bar-shape, .admin-week-bar:focus rect.admin-week-bar-shape, .admin-week-bar.is-active rect.admin-week-bar-shape { transform: scale(1.13, 1.055); filter: drop-shadow(0 7px 8px rgba(43, 113, 28, .28)); }
+        .admin-week-bar .admin-week-tooltip { opacity: 0; transform: translateY(5px); transform-box: fill-box; transform-origin: center; transition: opacity 180ms ease, transform 240ms cubic-bezier(.2,.8,.2,1); pointer-events: none; }
+        .admin-week-bar:hover .admin-week-tooltip, .admin-week-bar:focus .admin-week-tooltip, .admin-week-bar.is-active .admin-week-tooltip { opacity: 1; transform: translateY(0); }
         .admin-week-bar:focus { outline: none; }
         .admin-week-bar .admin-week-value { opacity: .74; transition: opacity 180ms ease, transform 180ms ease; transform-box: fill-box; transform-origin: center; }
         .admin-week-bar:hover .admin-week-value, .admin-week-bar:focus .admin-week-value { opacity: 1; transform: translateY(-2px); }
         .admin-week-bar rect.admin-week-bar-shape { animation: admin-week-rise 650ms cubic-bezier(.2,.8,.2,1) both; }
         @keyframes admin-week-rise { from { transform: scaleY(.08); opacity: .35; } to { transform: scaleY(1); opacity: 1; } }
-        @media (prefers-reduced-motion: reduce) { .admin-week-bar rect.admin-week-bar-shape { animation: none; transition: none; } .admin-week-chart { transition: none; } }
+        @media (prefers-reduced-motion: reduce) { .admin-week-bar rect.admin-week-bar-shape, .admin-week-bar .admin-week-tooltip, .admin-week-chart { animation: none; transition: none; } }
       `}</style>
       <svg viewBox="0 0 760 235" className="h-[205px] w-full sm:h-[225px]" role="img" aria-label="Products added each day over the last seven days">
         {[0, 1, 2, 3, 4].map((line) => {
@@ -128,10 +130,27 @@ function ProductWeekChart({ data, loading }: { data: ProductDay[]; loading: bool
           const height = item.count ? Math.max(5, (item.count / scale) * chartHeight) : 0;
           const barWidth = Math.min(48, slot * 0.53);
           return (
-            <g key={item.key} className="admin-week-bar" tabIndex={0} aria-label={`${item.day}, ${item.date}: ${item.count} products added`}>
-              <title>{`${item.day}, ${item.date}: ${item.count} ${item.count === 1 ? "product" : "products"} added`}</title>
+            <g
+              key={item.key}
+              className={`admin-week-bar${activeDay === item.key ? " is-active" : ""}`}
+              tabIndex={0}
+              aria-label={`${item.day}, ${item.date}: ${item.count} products added`}
+              onMouseEnter={() => setActiveDay(item.key)}
+              onMouseLeave={() => setActiveDay(null)}
+              onFocus={() => setActiveDay(item.key)}
+              onBlur={() => setActiveDay(null)}
+            >
               <rect className="admin-week-hit" x={center - slot / 2} y={chartTop} width={slot} height={chartHeight + 20} rx="9" />
               {item.count > 0 && <rect x={center - barWidth / 2} y={baseline - height} width={barWidth} height={height} rx="7" fill="url(#admin-green-bar)" className="admin-week-bar-shape" style={{ animationDelay: `${index * 70}ms` }} />}
+              <g className="admin-week-tooltip">
+                <rect x={Math.min(Math.max(center - 55, 43), 637)} y={Math.max(3, baseline - height - 48)} width="110" height="38" rx="11" fill="#173b25" />
+                <text x={Math.min(Math.max(center, 98), 692)} y={Math.max(3, baseline - height - 48) + 16} textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="700" fontFamily="Manrope, sans-serif">
+                  {item.count} {item.count === 1 ? "product" : "products"}
+                </text>
+                <text x={Math.min(Math.max(center, 98), 692)} y={Math.max(3, baseline - height - 48) + 29} textAnchor="middle" fill="#cfe8bc" fontSize="9" fontWeight="500" fontFamily="Manrope, sans-serif">
+                  {item.day}, {item.date}
+                </text>
+              </g>
               {item.count > 0 && <text className="admin-week-value" x={center} y={baseline - height - 7} textAnchor="middle" fill="#254c2c" fontSize="11" fontWeight="700" fontFamily="Manrope, sans-serif">{item.count}</text>}
               <text x={center} y="201" textAnchor="middle" fill="#5f6d5a" fontSize="11" fontWeight="600" fontFamily="Manrope, sans-serif">{item.day}</text>
               <text x={center} y="216" textAnchor="middle" fill="#929681" fontSize="9" fontFamily="Manrope, sans-serif">{item.date}</text>
@@ -159,6 +178,8 @@ export default function AdminDashboard() {
   const [gallery, setGallery] = useState<GalleryRow[]>([]);
   const [productDates, setProductDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+  const [countsLoading, setCountsLoading] = useState(true);
+  const [weekCountsLoading, setWeekCountsLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -168,6 +189,8 @@ export default function AdminDashboard() {
       if (!supabase) {
         setError("Supabase is not configured. Add the project URL and anon key.");
         setLoading(false);
+        setCountsLoading(false);
+        setWeekCountsLoading(false);
         return;
       }
 
@@ -176,57 +199,60 @@ export default function AdminDashboard() {
       since.setDate(since.getDate() - 6);
       const sinceIso = since.toISOString();
 
-      const [
-        productsTotal,
-        enquiriesTotal,
-        partnersTotal,
-        galleryTotal,
-        recentProducts,
-        recentEnquiries,
-        recentPartners,
-        recentGallery,
-        productsWeek,
-        enquiriesWeek,
-        partnersWeek,
-        galleryWeek,
-      ] = await Promise.all([
+      // Start both request groups together, but release the headline counts as
+      // soon as their smaller queries finish instead of waiting for chart data.
+      const countsPromise = Promise.all([
         supabase.from("products").select("id", { count: "exact", head: true }),
         supabase.from("enquiries").select("id", { count: "exact", head: true }),
         supabase.from("partner_leads").select("id", { count: "exact", head: true }),
         supabase.from("gallery_items").select("id", { count: "exact", head: true }),
+      ]);
+      const recentDataPromise = Promise.all([
         supabase.from("products").select("id,name_en,created_at").order("created_at", { ascending: false }).limit(2),
         supabase.from("enquiries").select("id,name,subject,created_at").order("created_at", { ascending: false }).limit(2),
         supabase.from("partner_leads").select("id,name,firm_name,created_at").order("created_at", { ascending: false }).limit(2),
         supabase.from("gallery_items").select("id,title_en,created_at").order("created_at", { ascending: false }).limit(2),
+      ]);
+      const weekCountsPromise = Promise.all([
         supabase.from("products").select("created_at").gte("created_at", sinceIso),
         supabase.from("enquiries").select("created_at").gte("created_at", sinceIso),
         supabase.from("partner_leads").select("created_at").gte("created_at", sinceIso),
         supabase.from("gallery_items").select("created_at").gte("created_at", sinceIso),
       ]);
+      const [productsTotal, enquiriesTotal, partnersTotal, galleryTotal] = await countsPromise;
 
       if (!active) return;
-
-      const firstError = [productsTotal, enquiriesTotal, partnersTotal, galleryTotal, recentProducts, recentEnquiries, recentPartners, recentGallery, productsWeek, enquiriesWeek, partnersWeek, galleryWeek].find((result) => result.error)?.error;
-      if (firstError) setError(firstError.message);
-      else setError("");
-
+      const countError = [productsTotal, enquiriesTotal, partnersTotal, galleryTotal].find((result) => result.error)?.error;
+      if (countError) setError(countError.message);
       setCounts({
         products: productsTotal.count ?? 0,
         enquiries: enquiriesTotal.count ?? 0,
         partners: partnersTotal.count ?? 0,
         gallery: galleryTotal.count ?? 0,
       });
-      setProducts((recentProducts.data ?? []) as ProductRow[]);
-      setEnquiries((recentEnquiries.data ?? []) as EnquiryRow[]);
-      setPartners((recentPartners.data ?? []) as PartnerRow[]);
-      setGallery((recentGallery.data ?? []) as GalleryRow[]);
-      setProductDates((productsWeek.data ?? []).map((row) => row.created_at));
+      setCountsLoading(false);
+
+      const [productsWeek, enquiriesWeek, partnersWeek, galleryWeek] = await weekCountsPromise;
+      if (!active) return;
+      const weekError = [productsWeek, enquiriesWeek, partnersWeek, galleryWeek].find((result) => result.error)?.error;
+      if (weekError) setError((current) => current || weekError.message);
       setWeekCounts({
         products: productsWeek.data?.length ?? 0,
         enquiries: enquiriesWeek.data?.length ?? 0,
         partners: partnersWeek.data?.length ?? 0,
         gallery: galleryWeek.data?.length ?? 0,
       });
+      setWeekCountsLoading(false);
+
+      const [recentProducts, recentEnquiries, recentPartners, recentGallery] = await recentDataPromise;
+      if (!active) return;
+      const recentError = [recentProducts, recentEnquiries, recentPartners, recentGallery].find((result) => result.error)?.error;
+      if (recentError) setError((current) => current || recentError.message);
+      setProducts((recentProducts.data ?? []) as ProductRow[]);
+      setEnquiries((recentEnquiries.data ?? []) as EnquiryRow[]);
+      setPartners((recentPartners.data ?? []) as PartnerRow[]);
+      setGallery((recentGallery.data ?? []) as GalleryRow[]);
+      setProductDates((productsWeek.data ?? []).map((row) => row.created_at));
       setLoading(false);
     }
 
@@ -329,14 +355,13 @@ export default function AdminDashboard() {
                 <span className="font-heading text-base font-semibold text-[#183b25] sm:text-lg">{label}</span>
               </div>
               <div className="flex items-end justify-between gap-2">
-                <span className="font-heading text-[2.6rem] font-semibold leading-[.9] tracking-[-.05em] text-[#173b25] sm:text-5xl">
-                  <CountUp value={value} loading={loading} delay={index * 90} />
+                <span className="font-heading text-[2.6rem] font-semibold leading-[.9] tracking-[-.05em] tabular-nums text-[#173b25] sm:text-5xl">
+                  <CountUp value={value} loading={countsLoading} />
                 </span>
-                <span className="mb-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white/75 px-2.5 py-1 text-[.68rem] font-bold text-[#397d1e] shadow-sm sm:text-xs">
-                  <TrendingUp size={13} aria-hidden="true" /> +<CountUp value={weekly} loading={loading} delay={index * 90 + 150} /> this week
+                <span className="mb-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-white/75 px-2.5 py-1 text-[.68rem] font-bold tabular-nums text-[#397d1e] shadow-sm sm:text-xs">
+                  <TrendingUp size={13} aria-hidden="true" /> +<CountUp value={weekly} loading={weekCountsLoading} /> this week
                 </span>
               </div>
-              <span className="absolute bottom-0 right-0 flex translate-y-1 items-center gap-1 text-[.68rem] font-bold text-[#356c27] opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100">Open {label} <ArrowUpRight size={13} /></span>
             </div>
           </Link>
         ))}
